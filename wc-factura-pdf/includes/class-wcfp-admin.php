@@ -236,7 +236,6 @@ class WCFP_Admin {
 			wcfp_set_opt( 'compress', isset( $_POST['compress'] ) ? 1 : 0 );
 			$q = sanitize_key( wp_unslash( $_POST['compress_quality'] ?? 'printer' ) );
 			wcfp_set_opt( 'compress_quality', in_array( $q, array( 'printer', 'ebook', 'screen' ), true ) ? $q : 'printer' );
-			wcfp_set_opt( 'checkout_steps', isset( $_POST['checkout_steps'] ) ? 1 : 0 );
 			wcfp_set_opt( 'checkout_rut_lookup', isset( $_POST['checkout_rut_lookup'] ) ? 1 : 0 );
 			foreach ( array( 'factura', 'boleta', 'nota_credito' ) as $k ) {
 				$v = absint( $_POST[ 'dte_' . $k ] ?? 0 );
@@ -274,7 +273,6 @@ class WCFP_Admin {
 				<p class="description">Se usan para pedir el PDF a Wasabil. Si emites exentas, usa 34 (factura exenta) o 41 (boleta exenta).</p>
 			</td></tr>
 			<tr><th>Checkout</th><td>
-				<label><input type="checkbox" name="checkout_steps" value="1" <?php checked( (int) wcfp_opt( 'checkout_steps', 1 ), 1 ); ?>> Checkout por pasos (Tus datos &rarr; Entrega &rarr; Envio y pago)</label><br>
 				<label><input type="checkbox" name="checkout_rut_lookup" value="1" <?php checked( (int) wcfp_opt( 'checkout_rut_lookup', 1 ), 1 ); ?>> Al pedir factura, completar razon social, giro, direccion y comuna con el RUT (datos publicos del SII via Wasabil)</label>
 				<p class="description">Funciona con el checkout clasico de WooCommerce, que es el que usan Oxygen / Breakdance. El autocompletado necesita el token de Wasabil<?php echo WCFP_Wasabil_API::has_token() ? '' : ' (<strong>aun no configurado</strong>)'; ?>.</p>
 			</td></tr>

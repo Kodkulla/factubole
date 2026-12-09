@@ -6,7 +6,7 @@ Tested up to: 6.9
 Requires PHP: 7.4
 WC requires at least: 6.0
 WC tested up to: 9.5
-Stable tag: 4.2.1
+Stable tag: 4.3.0
 License: GPLv2 or later
 
 Boletas, facturas y notas de credito para WooCommerce: campos de facturacion en el checkout, emision en Wasabil, PDF adjunto (tambien a mano), correo al cliente. Parte de la suite Kodkulla.
@@ -24,7 +24,7 @@ Boletas, facturas y notas de credito para WooCommerce, de punta a punta:
 == Caracteristicas ==
 
 * Campos del checkout configurables con condiciones (clasico y bloques)
-* Checkout por pasos y autocompletado de la factura con el RUT (datos del SII)
+* Autocompletado de la factura con el RUT (datos del SII)
 * Emision en Wasabil: boleta (39), factura (33) y nota de credito (61)
 * Precios enviados con IVA incluido (`price_includes_taxes`): el total del documento es igual a lo cobrado
 * Comuna validada contra la lista oficial de Wasabil, aunque el cliente la escriba sin tildes
@@ -83,6 +83,9 @@ Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina s
 
 == Registro de cambios ==
 
+= 4.3.0 =
+* Se elimina el checkout por pasos. El checkout vuelve a ser el de tu tema / Breakdance; se conserva el autocompletado de la factura con el RUT.
+
 = 4.2.1 =
 * El diagnostico reconoce FluentSMTP (y WP Mail SMTP, Post SMTP, Easy WP SMTP) como plugin de correo; antes solo buscaba WP Mail SMTP.
 
@@ -92,7 +95,7 @@ Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina s
 * Compresion con calidad configurable (300 dpi recomendada: el timbre del SII se sigue leyendo), valida que el resultado sea un PDF, conserva el original si no ahorra espacio e informa de cuanto se redujo. Tambien se aplica a lo que llega de Wasabil o por webhook.
 
 = 4.1.0 =
-* Checkout por pasos (Tus datos, Entrega, Envio y pago) para el checkout clasico, compatible con Oxygen / Breakdance. Valida cada paso antes de avanzar y, si el pedido vuelve con errores, lleva al paso del campo con problema.
+* (Retirado en la 4.3.0) Checkout por pasos.
 * Al pedir factura basta el RUT: razon social, giro (con la lista de giros de la empresa), direccion y comuna se completan con los datos publicos del SII via Wasabil. El cliente puede corregirlos.
 * Al emitir, lo que falte de la factura tambien se completa con el SII.
 * Seccion "Boleta o factura" propia, al final de los datos de facturacion, con el RUT primero.

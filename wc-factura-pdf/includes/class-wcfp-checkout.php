@@ -1,12 +1,9 @@
 <?php
 /**
- * Checkout: datos de la factura autocompletados con el RUT y checkout por pasos.
+ * Checkout: datos de la factura autocompletados con el RUT.
  *
  * Funciona sobre el checkout clásico de WooCommerce (el que usan Breakdance /
- * Oxygen y la mayoría de los temas). No mueve ni reemplaza elementos: solo
- * muestra u oculta los bloques estándar (#customer_details .col-1, .col-2 y
- * #order_review), así WooCommerce, los couriers y el builder siguen
- * actualizando el checkout como siempre.
+ * Oxygen y la mayoría de los temas). No mueve ni reemplaza elementos.
  *
  * @package WC_Factura_PDF
  */
@@ -32,15 +29,6 @@ class WCFP_Checkout {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue' ), 30 );
 		add_action( 'wp_ajax_wcfp_rut_lookup', array( __CLASS__, 'ajax_rut_lookup' ) );
 		add_action( 'wp_ajax_nopriv_wcfp_rut_lookup', array( __CLASS__, 'ajax_rut_lookup' ) );
-	}
-
-	/**
-	 * ¿Checkout por pasos activo?
-	 *
-	 * @return bool
-	 */
-	public static function steps_enabled() {
-		return (bool) (int) wcfp_opt( 'checkout_steps', 1 );
 	}
 
 	/**
@@ -72,9 +60,8 @@ class WCFP_Checkout {
 		if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_wc_endpoint_url() ) {
 			return;
 		}
-		$steps  = self::steps_enabled();
 		$lookup = self::lookup_enabled();
-		if ( ! $steps && ! $lookup ) {
+		if ( ! $lookup ) {
 			return;
 		}
 		$map    = WCFP_Wasabil::field_map();
@@ -91,17 +78,10 @@ class WCFP_Checkout {
 			array(
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( self::NONCE ),
-				'steps'   => $steps,
 				'lookup'  => $lookup,
 				'fields'  => $fields,
 				'color'   => wcfp_color(),
 				'i18n'    => array(
-					'stepData'     => __( 'Tus datos', 'wc-factura-pdf' ),
-					'stepDelivery' => __( 'Entrega', 'wc-factura-pdf' ),
-					'stepPay'      => __( 'Envío y pago', 'wc-factura-pdf' ),
-					'next'         => __( 'Continuar', 'wc-factura-pdf' ),
-					'back'         => __( 'Volver', 'wc-factura-pdf' ),
-					'fix'          => __( 'Revisa los campos marcados para continuar.', 'wc-factura-pdf' ),
 					'rutInvalid'   => __( 'El RUT no es válido. Revísalo (ej: 12.345.678-5).', 'wc-factura-pdf' ),
 					'searching'    => __( 'Buscando los datos de la empresa en el SII...', 'wc-factura-pdf' ),
 					'found'        => __( 'Completamos los datos de la empresa con el SII. Revísalos.', 'wc-factura-pdf' ),
