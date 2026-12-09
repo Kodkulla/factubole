@@ -654,6 +654,47 @@ class WCFP_Admin {
 		<?php
 	}
 
+	/**
+	 * Plugin SMTP activo, si se reconoce uno.
+	 *
+	 * @return string Nombre, o '' si no se detecta ninguno.
+	 */
+	public static function smtp_plugin() {
+		$known = array(
+			'FluentSMTP'     => defined( 'FLUENTMAIL' ) || defined( 'FLUENTMAIL_PLUGIN_FILE' ) || class_exists( 'FluentMail\\App\\App', false ) || function_exists( 'fluentMailInit' ),
+			'WP Mail SMTP'   => defined( 'WPMS_PLUGIN_VER' ) || class_exists( 'WPMailSMTP\\Core', false ),
+			'Post SMTP'      => defined( 'POST_SMTP_VER' ) || class_exists( 'PostmanOptions', false ),
+			'Easy WP SMTP'   => defined( 'EASY_WP_SMTP_PLUGIN_FILE' ) || class_exists( 'EasyWPSMTP', false ),
+			'SMTP Mailer'    => class_exists( 'SMTP_Mailer', false ),
+			'Brevo / Sendinblue' => defined( 'SIB_VERSION' ) || class_exists( 'SIB_Manager', false ),
+			'MailPoet'       => class_exists( 'MailPoet\\Mailer\\Mailer', false ),
+		);
+		// Por carpeta del plugin: no depende de constantes que cambien entre versiones.
+		$slugs  = array(
+			'FluentSMTP'   => 'fluent-smtp/',
+			'WP Mail SMTP' => 'wp-mail-smtp',
+			'Post SMTP'    => 'post-smtp/',
+			'Easy WP SMTP' => 'easy-wp-smtp/',
+		);
+		$active = (array) get_option( 'active_plugins', array() );
+		if ( is_multisite() ) {
+			$active = array_merge( $active, array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+		}
+		foreach ( $slugs as $name => $prefix ) {
+			foreach ( $active as $file ) {
+				if ( 0 === strpos( (string) $file, $prefix ) ) {
+					return $name . ' activo';
+				}
+			}
+		}
+		foreach ( $known as $name => $is_active ) {
+			if ( $is_active ) {
+				return $name . ' activo';
+			}
+		}
+		return '';
+	}
+
 	/* ---------------------------------------------------------------
 	   Diagnóstico
 	   --------------------------------------------------------------- */
@@ -725,7 +766,7 @@ class WCFP_Admin {
 			<tr><th>Wasabil</th><td><?php echo WCFP_Wasabil::is_enabled() ? ( WCFP_Wasabil::has_api() ? $ok( 'Activo con token' ) : $warn( 'Activo sin token (solo webhook)' ) ) : '<span style="color:#999;">Desactivado</span>'; // phpcs:ignore ?></td></tr>
 			<tr><th>Campos del checkout</th><td><?php echo ! empty( $GLOBALS['wcfp_checkfiedit_standalone'] ) ? $warn( 'Usando el plugin CheckFiEdit independiente: desactivalo, este plugin ya lo incluye' ) : ( class_exists( 'CheckFiEdit_Classic_Checkout', false ) ? $ok( 'Modulo integrado v' . esc_html( CHECKFIEDIT_VERSION ) ) : $warn( 'No cargado' ) ); // phpcs:ignore ?></td></tr>
 			<tr><th>Remitente</th><td><?php echo esc_html( wcfp_opt( 'email_from_name', get_bloginfo( 'name' ) ) . ' <' . wcfp_opt( 'email_from_address', get_option( 'admin_email' ) ) . '>' ); ?></td></tr>
-			<tr><th>WP Mail SMTP</th><td><?php echo ( defined( 'WPMS_PLUGIN_VER' ) || class_exists( 'WPMailSMTP\Core' ) ) ? $ok( 'Activo' ) : $warn( 'No detectado' ); // phpcs:ignore ?></td></tr>
+			<tr><th>Envio de correo (SMTP)</th><td><?php $smtp = self::smtp_plugin(); echo $smtp ? $ok( esc_html( $smtp ) ) : $warn( 'No se detecto un plugin SMTP: los correos salen con wp_mail() del servidor y pueden caer en spam' ); // phpcs:ignore ?></td></tr>
 			<tr><th>Ghostscript</th><td><?php echo $gs ? $ok( esc_html( $gs ) ) : '<span style="color:#999;">No instalado</span>'; // phpcs:ignore ?></td></tr>
 			<tr><th>PHP upload_max_filesize</th><td><?php echo esc_html( ini_get( 'upload_max_filesize' ) ); ?> (post_max_size: <?php echo esc_html( ini_get( 'post_max_size' ) ); ?>)</td></tr>
 			<tr><th>Cron de limpieza</th><td><?php $n = wp_next_scheduled( 'wc_factura_pdf_auto_cleanup' ); echo $n ? esc_html( wp_date( 'd/m/Y H:i', $n ) ) : $warn( 'No programado' ); // phpcs:ignore ?></td></tr>

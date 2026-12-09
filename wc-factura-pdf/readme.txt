@@ -6,7 +6,7 @@ Tested up to: 6.9
 Requires PHP: 7.4
 WC requires at least: 6.0
 WC tested up to: 9.5
-Stable tag: 4.2.0
+Stable tag: 4.2.1
 License: GPLv2 or later
 
 Boletas, facturas y notas de credito para WooCommerce: campos de facturacion en el checkout, emision en Wasabil, PDF adjunto (tambien a mano), correo al cliente. Parte de la suite Kodkulla.
@@ -82,6 +82,9 @@ No se modifica nada del plugin de despacho, ni las regiones, ni el campo Ciudad,
 Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina se publica bajo WooCommerce (admin_menu prioridad 999) y se muestra un aviso.
 
 == Registro de cambios ==
+
+= 4.2.1 =
+* El diagnostico reconoce FluentSMTP (y WP Mail SMTP, Post SMTP, Easy WP SMTP) como plugin de correo; antes solo buscaba WP Mail SMTP.
 
 = 4.2.0 =
 * El plugin pasa a llamarse **Kodkulla Facturas** (Kodkulla.cl). La carpeta y los datos guardados no cambian: se actualiza encima.

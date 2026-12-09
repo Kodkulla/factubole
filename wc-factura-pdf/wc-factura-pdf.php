@@ -3,7 +3,7 @@
  * Plugin Name:          Kodkulla Facturas
  * Plugin URI:           https://kodkulla.cl
  * Description:          Boletas, facturas y notas de crédito para WooCommerce: campos de facturación en el checkout, emisión en Wasabil desde el pedido (precios con IVA incluido), PDF adjunto, correo al cliente y descarga en Mi Cuenta.
- * Version:              4.2.0
+ * Version:              4.2.1
  * Author:               Kodkulla
  * Author URI:           https://kodkulla.cl
  * License:              GPL-2.0+
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WC_FACTURA_PDF_VERSION', '4.2.0' );
+define( 'WC_FACTURA_PDF_VERSION', '4.2.1' );
 define( 'WC_FACTURA_PDF_FILE', __FILE__ );
 define( 'WC_FACTURA_PDF_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WC_FACTURA_PDF_URL', plugin_dir_url( __FILE__ ) );
