@@ -87,7 +87,7 @@ class WCFP_Wasabil_API {
 	 */
 	public static function request( $method, $path, $body = null, array $query = array(), array $opts = array() ) {
 		if ( ! self::has_token() ) {
-			return new WP_Error( 'wcfp_wasabil_token', 'Falta el token de la API de Wasabil (Kodkulla > Boletas / Facturas > Wasabil).' );
+			return new WP_Error( 'wcfp_wasabil_token', 'Falta el token de la API de Wasabil (Kodkulla > Facturas > Wasabil).' );
 		}
 		$url = self::base() . '/' . ltrim( $path, '/' );
 		if ( $query ) {

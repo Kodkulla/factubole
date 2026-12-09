@@ -41,6 +41,7 @@ class WCFP_Install {
 			'email_custom_logo'     => '',
 			'delete_after_days'     => 0,
 			'compress'              => 0,
+			'compress_quality'      => 'printer',
 			'dte_factura'           => 33,
 			'dte_boleta'            => 39,
 			'dte_nota_credito'      => 61,

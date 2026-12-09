@@ -1,4 +1,4 @@
-/* WC Boleta & Factura PDF — metabox del pedido */
+/* Kodkulla Facturas — metabox del pedido */
 (function ($) {
 	'use strict';
 
@@ -70,6 +70,7 @@
 		fd.append('refund_id', $('#wcfp-refund').val() || 0);
 		fd.append('motivo', $.trim($('#wcfp-motivo').val() || ''));
 		fd.append('send_email', $('#wc-factura-send-email').is(':checked') ? 1 : 0);
+		fd.append('compress', $('#wc-factura-compress').is(':checked') ? 1 : 0);
 
 		var $btn = $(this);
 		$btn.prop('disabled', true).text(T.working);

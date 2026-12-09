@@ -1,6 +1,6 @@
 <?php
 /**
- * Página de administración (Kodkulla > Boletas / Facturas, o WooCommerce como respaldo).
+ * Página de administración (Kodkulla > Facturas, o WooCommerce como respaldo).
  *
  * @package WC_Factura_PDF
  */
@@ -78,7 +78,7 @@ class WCFP_Admin {
 		<div class="wrap">
 			<h1 style="display:flex;align-items:center;gap:8px;font-size:22px;">
 				<span style="color:<?php echo esc_attr( $c ); ?>;font-size:26px;">&#129534;</span>
-				WC Boleta &amp; Factura PDF
+				Kodkulla Facturas
 				<span style="font-size:12px;color:#aaa;font-weight:400;margin-left:2px;">v<?php echo esc_html( WC_FACTURA_PDF_VERSION ); ?></span>
 			</h1>
 			<nav class="nav-tab-wrapper" style="margin-bottom:20px;">
@@ -234,6 +234,8 @@ class WCFP_Admin {
 			wcfp_set_opt( 'tipo_documento', in_array( $tipo, array( 'factura', 'boleta' ), true ) ? $tipo : 'factura' );
 			wcfp_set_opt( 'delete_after_days', absint( $_POST['delete_days'] ?? 0 ) );
 			wcfp_set_opt( 'compress', isset( $_POST['compress'] ) ? 1 : 0 );
+			$q = sanitize_key( wp_unslash( $_POST['compress_quality'] ?? 'printer' ) );
+			wcfp_set_opt( 'compress_quality', in_array( $q, array( 'printer', 'ebook', 'screen' ), true ) ? $q : 'printer' );
 			wcfp_set_opt( 'checkout_steps', isset( $_POST['checkout_steps'] ) ? 1 : 0 );
 			wcfp_set_opt( 'checkout_rut_lookup', isset( $_POST['checkout_rut_lookup'] ) ? 1 : 0 );
 			foreach ( array( 'factura', 'boleta', 'nota_credito' ) as $k ) {
@@ -284,9 +286,16 @@ class WCFP_Admin {
 				</select>
 				<p class="description">El cron diario borra los PDF del servidor. El PDF queda adjunto en el correo del cliente.</p>
 			</td></tr>
-			<tr><th>Comprimir PDF al subir</th><td>
-				<label><input type="checkbox" name="compress" value="1" <?php checked( $comp, 1 ); ?> <?php disabled( '' === $gs ); ?>> Usar Ghostscript</label>
-				<p class="description"><?php echo $gs ? '<span style="color:' . esc_attr( $c ) . ';">&#10003; <code>' . esc_html( $gs ) . '</code></span>' : '<span style="color:#c00;">&#10007; Ghostscript no instalado.</span>'; ?></p>
+			<tr><th>Comprimir PDF</th><td>
+				<label><input type="checkbox" name="compress" value="1" <?php checked( $comp, 1 ); ?> <?php disabled( '' === $gs ); ?>> Comprimir los PDF que se adjunten (a mano, por URL, de Wasabil y por webhook)</label>
+				<p style="margin:8px 0 0;">Calidad:
+					<select name="compress_quality">
+						<option value="printer" <?php selected( wcfp_opt( 'compress_quality', 'printer' ), 'printer' ); ?>>Alta, 300 dpi (recomendada: el timbre del SII se sigue leyendo)</option>
+						<option value="ebook" <?php selected( wcfp_opt( 'compress_quality', 'printer' ), 'ebook' ); ?>>Media, 150 dpi</option>
+						<option value="screen" <?php selected( wcfp_opt( 'compress_quality', 'printer' ), 'screen' ); ?>>Baja, 72 dpi (el timbre puede no escanearse)</option>
+					</select>
+				</p>
+				<p class="description"><?php echo $gs ? '<span style="color:' . esc_attr( $c ) . ';">&#10003; Ghostscript detectado: <code>' . esc_html( $gs ) . '</code></span>' : '<span style="color:#c00;">&#10007; Ghostscript no esta instalado en este servidor.</span> Pidele a tu hosting que lo instale (paquete <code>ghostscript</code>) o activa su funcion <code>exec</code>. Mientras tanto los PDF se guardan sin comprimir.'; ?> Si la compresion no reduce el tamano, se conserva el original.</p>
 			</td></tr>
 		</table>
 		<?php self::button( 'wcfp_save_gen', 'Guardar ajustes' ); ?>
@@ -667,7 +676,7 @@ class WCFP_Admin {
 			if ( is_email( $fa ) ) {
 				$headers[] = 'From: ' . wcfp_opt( 'email_from_name', get_bloginfo( 'name' ) ) . ' <' . $fa . '>';
 			}
-			$sent = wp_mail( $to, '[' . get_bloginfo( 'name' ) . '] Prueba WC Boleta & Factura PDF', '<p style="font-family:Arial;font-size:14px;color:#333;">&#10003; Correo de prueba enviado correctamente desde <strong>' . esc_html( get_bloginfo( 'name' ) ) . '</strong>.</p>', $headers );
+			$sent = wp_mail( $to, '[' . get_bloginfo( 'name' ) . '] Prueba Kodkulla Facturas', '<p style="font-family:Arial;font-size:14px;color:#333;">&#10003; Correo de prueba enviado correctamente desde <strong>' . esc_html( get_bloginfo( 'name' ) ) . '</strong>.</p>', $headers );
 			remove_action( 'wp_mail_failed', $cap );
 			$result = $sent
 				? '<div class="notice notice-success inline"><p>&#10003; Enviado a <strong>' . esc_html( $to ) . '</strong>. Revisa bandeja y spam.</p></div>'
@@ -741,12 +750,12 @@ class WCFP_Admin {
 		?>
 		<div style="max-width:640px;text-align:center;padding:40px 20px;">
 			<div style="font-size:64px;margin-bottom:16px;">&#129534;</div>
-			<h2 style="font-size:26px;color:<?php echo esc_attr( $c ); ?>;margin:0 0 6px;">WC Boleta &amp; Factura PDF</h2>
+			<h2 style="font-size:26px;color:<?php echo esc_attr( $c ); ?>;margin:0 0 6px;">Kodkulla Facturas</h2>
 			<p style="font-size:15px;color:#555;margin:0 0 4px;">Version <?php echo esc_html( WC_FACTURA_PDF_VERSION ); ?></p>
 			<p style="font-size:13px;color:#aaa;margin:0 0 28px;">Plugin para WooCommerce &middot; Suite Kodkulla</p>
 
 			<div style="background:#f9f9f9;border:1px solid #eee;border-radius:8px;padding:28px 32px;margin-bottom:24px;text-align:left;">
-				<p style="font-size:15px;font-weight:bold;color:#333;margin:0 0 6px;">&#127968; Desarrollado por <a href="https://martemys.com" target="_blank" rel="noopener" style="color:<?php echo esc_attr( $c ); ?>;text-decoration:none;">Martemys</a></p>
+				<p style="font-size:15px;font-weight:bold;color:#333;margin:0 0 6px;">&#127968; Desarrollado por <a href="https://kodkulla.cl" target="_blank" rel="noopener" style="color:<?php echo esc_attr( $c ); ?>;text-decoration:none;">Kodkulla.cl</a></p>
 				<p style="font-size:13px;color:#777;margin:0;">Plugin personalizado para la gestion de documentos tributarios en WooCommerce.</p>
 			</div>
 

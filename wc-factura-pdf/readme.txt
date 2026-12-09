@@ -1,15 +1,15 @@
-=== WC Boleta & Factura PDF ===
-Contributors: martemys
+=== Kodkulla Facturas ===
+Contributors: kodkulla
 Tags: woocommerce, factura, boleta, nota de credito, pdf, wasabil, sii
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
 WC requires at least: 6.0
 WC tested up to: 9.5
-Stable tag: 4.1.0
+Stable tag: 4.2.0
 License: GPLv2 or later
 
-Adjunta boletas, facturas y notas de credito PDF a pedidos de WooCommerce, notifica al cliente por correo e integra Wasabil. Parte de la suite Kodkulla.
+Boletas, facturas y notas de credito para WooCommerce: campos de facturacion en el checkout, emision en Wasabil, PDF adjunto (tambien a mano), correo al cliente. Parte de la suite Kodkulla.
 
 == Descripcion ==
 
@@ -42,13 +42,13 @@ Boletas, facturas y notas de credito para WooCommerce, de punta a punta:
 
 1. Sube la carpeta `wc-factura-pdf` a `/wp-content/plugins/` y activalo.
 2. **Si tenias el plugin CheckFiEdit, desactivalo:** este plugin ya lo incluye y usa la misma configuracion y los mismos datos de pedidos.
-3. Ve a **Kodkulla > Campos del checkout** para revisar los campos y a **Kodkulla > Boletas / Facturas** para el correo y Wasabil.
+3. Ve a **Kodkulla > Campos del checkout** para revisar los campos y a **Kodkulla > Facturas** para el correo y Wasabil.
 
 Al actualizar desde 2.x o 3.x, los documentos guardados se conservan: la tabla y las opciones se actualizan solas.
 
 == Wasabil ==
 
-En Kodkulla > Boletas / Facturas > Wasabil:
+En Kodkulla > Facturas > Wasabil:
 
 1. Activa la integracion y pega un token creado en https://app.wasabil.com/api-tokens. Pulsa "Probar token": tambien carga las comunas.
 2. Revisa "Campos del checkout": de que campo sale cada dato de la factura. Por defecto, los del modulo integrado.
@@ -82,6 +82,11 @@ No se modifica nada del plugin de despacho, ni las regiones, ni el campo Ciudad,
 Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina se publica bajo WooCommerce (admin_menu prioridad 999) y se muestra un aviso.
 
 == Registro de cambios ==
+
+= 4.2.0 =
+* El plugin pasa a llamarse **Kodkulla Facturas** (Kodkulla.cl). La carpeta y los datos guardados no cambian: se actualiza encima.
+* Adjuntar a mano (archivo, URL o folio de Wasabil) con casilla "Comprimir el PDF" por adjunto, para cuando la emision falla o se hizo fuera.
+* Compresion con calidad configurable (300 dpi recomendada: el timbre del SII se sigue leyendo), valida que el resultado sea un PDF, conserva el original si no ahorra espacio e informa de cuanto se redujo. Tambien se aplica a lo que llega de Wasabil o por webhook.
 
 = 4.1.0 =
 * Checkout por pasos (Tus datos, Entrega, Envio y pago) para el checkout clasico, compatible con Oxygen / Breakdance. Valida cada paso antes de avanzar y, si el pedido vuelve con errores, lleva al paso del campo con problema.

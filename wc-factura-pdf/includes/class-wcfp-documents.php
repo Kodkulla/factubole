@@ -152,6 +152,8 @@ class WCFP_Documents {
 				'send_email' => false,
 				'wasabil_uuid' => '',
 				'doc_date'   => '',
+				// null = usar el ajuste general; true / false = decidir en este adjunto.
+				'compress'   => null,
 			)
 		);
 
@@ -228,8 +230,11 @@ class WCFP_Documents {
 
 		$pdf_path = get_attached_file( $attachment_id );
 		$filename = $pdf_path ? wp_basename( $pdf_path ) : $new_name;
-		if ( (int) wcfp_opt( 'compress', 0 ) && $pdf_path && file_exists( $pdf_path ) ) {
-			self::compress_file( $pdf_path );
+		$do_compress = null === $args['compress'] ? (bool) (int) wcfp_opt( 'compress', 0 ) : (bool) $args['compress'];
+		$comp_info   = false;
+		$size_before = ( $pdf_path && file_exists( $pdf_path ) ) ? filesize( $pdf_path ) : 0;
+		if ( $do_compress && $pdf_path && file_exists( $pdf_path ) ) {
+			$comp_info = self::compress_file( $pdf_path );
 			clearstatcache( true, $pdf_path );
 		}
 		$filesize = ( $pdf_path && file_exists( $pdf_path ) ) ? filesize( $pdf_path ) : 0;
@@ -282,6 +287,13 @@ class WCFP_Documents {
 		);
 		$origin_t = isset( $origin[ $args['source'] ] ) ? $origin[ $args['source'] ] : '';
 		$note     = $doc_txt . ' adjunta' . $origin_t . ': ' . $filename . '.';
+		$comp_txt = '';
+		if ( $do_compress ) {
+			$comp_txt = $comp_info
+				? ' Comprimido de ' . size_format( $size_before ) . ' a ' . size_format( $filesize ) . '.'
+				: ' No se pudo comprimir (se dejo el original).';
+			$note    .= $comp_txt;
+		}
 		if ( $ref_id ) {
 			$note .= ' Referencia: ' . self::describe( self::get( $ref_id ) ) . '.';
 		}
@@ -299,6 +311,7 @@ class WCFP_Documents {
 		} else {
 			$msg = $doc_txt . ' adjunta correctamente.';
 		}
+		$msg .= $comp_txt;
 
 		do_action( 'wcfp_document_created', $doc_id, $order, $args );
 
@@ -308,6 +321,9 @@ class WCFP_Documents {
 			'email_sent'  => $email_sent,
 			'email_error' => $email_error,
 			'message'     => $msg,
+			'compressed'  => (bool) $comp_info,
+			'size_before' => $size_before,
+			'size_after'  => $filesize,
 		);
 	}
 
@@ -519,10 +535,21 @@ class WCFP_Documents {
 		if ( ! $gs || ! file_exists( $path ) || ! function_exists( 'exec' ) ) {
 			return false;
 		}
-		$tmp = $path . '.tmp.pdf';
-		@exec( escapeshellcmd( $gs ) . ' -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook -dNOPAUSE -dQUIET -dBATCH -sOutputFile=' . escapeshellarg( $tmp ) . ' ' . escapeshellarg( $path ) . ' 2>/dev/null' ); // phpcs:ignore
-		if ( file_exists( $tmp ) && filesize( $tmp ) > 0 && filesize( $tmp ) < filesize( $path ) ) {
-			return rename( $tmp, $path ); // phpcs:ignore
+		// printer = 300 dpi: conserva legible el timbre electronico (codigo PDF417)
+		// de las facturas y boletas. ebook (150 dpi) y screen (72 dpi) ahorran mas
+		// pero pueden dejar el timbre dificil de escanear.
+		$quality = (string) wcfp_opt( 'compress_quality', 'printer' );
+		$quality = in_array( $quality, array( 'printer', 'ebook', 'screen' ), true ) ? $quality : 'printer';
+		$before  = filesize( $path );
+		$tmp     = $path . '.tmp.pdf';
+		@exec( escapeshellcmd( $gs ) . ' -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/' . $quality . ' -dNOPAUSE -dQUIET -dBATCH -sOutputFile=' . escapeshellarg( $tmp ) . ' ' . escapeshellarg( $path ) . ' 2>/dev/null' ); // phpcs:ignore
+		$ok = false;
+		if ( file_exists( $tmp ) && filesize( $tmp ) > 0 && filesize( $tmp ) < $before ) {
+			$head = (string) file_get_contents( $tmp, false, null, 0, 1024 ); // phpcs:ignore
+			$ok   = false !== strpos( $head, '%PDF' );
+		}
+		if ( $ok && @rename( $tmp, $path ) ) { // phpcs:ignore
+			return array( 'before' => $before, 'after' => filesize( $path ) );
 		}
 		if ( file_exists( $tmp ) ) {
 			wp_delete_file( $tmp );

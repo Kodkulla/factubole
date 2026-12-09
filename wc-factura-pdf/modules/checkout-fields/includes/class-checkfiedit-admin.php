@@ -52,7 +52,7 @@ class CheckFiEdit_Admin {
 				'slug'        => self::PAGE,
 				'name'        => __( 'Campos del checkout', 'checkfiedit' ),
 				'menu_title'  => __( 'Campos del checkout', 'checkfiedit' ),
-				'description' => __( 'Agrega, edita y condiciona los campos del checkout (Boleta / Factura con RUT, razón social, giro y comuna). Incluido en WC Boleta & Factura PDF.', 'checkfiedit' ),
+				'description' => __( 'Agrega, edita y condiciona los campos del checkout (Boleta / Factura con RUT, razón social, giro y comuna). Incluido en Kodkulla Facturas.', 'checkfiedit' ),
 				'version'     => CHECKFIEDIT_VERSION,
 				'capability'  => CheckFiEdit_Settings::CAPABILITY,
 				'callback'    => array( __CLASS__, 'render' ),

@@ -89,7 +89,7 @@ class WCFP_Order_UI {
 	 */
 	public static function add_metabox() {
 		foreach ( array_unique( array( 'shop_order', wc_factura_pdf_screen_id() ) ) as $screen ) {
-			add_meta_box( 'wc_factura_pdf_metabox', '&#129534; Boleta / Factura / NC', array( __CLASS__, 'render_metabox' ), $screen, 'side', 'high' );
+			add_meta_box( 'wc_factura_pdf_metabox', '&#129534; Adjuntar boleta / factura / NC a mano', array( __CLASS__, 'render_metabox' ), $screen, 'side', 'high' );
 			if ( WCFP_Wasabil::is_enabled() ) {
 				add_meta_box( 'wcfp_wasabil_metabox', '&#9889; Emitir en Wasabil', array( __CLASS__, 'render_wasabil_metabox' ), $screen, 'normal', 'high' );
 			}
@@ -186,6 +186,10 @@ class WCFP_Order_UI {
 
 			<label class="wcfp-check">
 				<input type="checkbox" id="wc-factura-send-email" value="1" checked> Enviar correo al cliente
+			</label>
+			<?php $gs_ok = '' !== WCFP_Documents::ghostscript_path(); ?>
+			<label class="wcfp-check" <?php echo $gs_ok ? '' : 'title="Ghostscript no esta instalado en el servidor"'; ?>>
+				<input type="checkbox" id="wc-factura-compress" value="1" <?php checked( $gs_ok && (int) wcfp_opt( 'compress', 0 ) ); ?> <?php disabled( ! $gs_ok ); ?>> Comprimir el PDF<?php echo $gs_ok ? '' : ' (no disponible en este servidor)'; ?>
 			</label>
 
 			<button type="button" id="wc-factura-pdf-btn" class="button button-primary wcfp-btn">Adjuntar documento</button>
@@ -321,6 +325,7 @@ class WCFP_Order_UI {
 			'refund_id'  => absint( $_POST['refund_id'] ?? 0 ),
 			'motivo'     => sanitize_text_field( wp_unslash( $_POST['motivo'] ?? '' ) ),
 			'send_email' => ! empty( $_POST['send_email'] ),
+			'compress'   => ! empty( $_POST['compress'] ),
 		);
 		$origen = sanitize_key( wp_unslash( $_POST['origen'] ?? 'file' ) );
 

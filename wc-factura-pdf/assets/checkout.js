@@ -1,4 +1,4 @@
-/* WC Boleta & Factura PDF — checkout: autocompletar con el RUT y checkout por pasos */
+/* Kodkulla Facturas — checkout: autocompletar con el RUT y checkout por pasos */
 (function ($) {
 	'use strict';
 

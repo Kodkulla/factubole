@@ -1,4 +1,4 @@
-/* WC Boleta & Factura PDF — caja "Emitir en Wasabil" */
+/* Kodkulla Facturas — caja "Emitir en Wasabil" */
 (function ($) {
 	'use strict';
 
