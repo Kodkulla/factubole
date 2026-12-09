@@ -1,0 +1,59 @@
+/**
+ * CheckFiEdit - estilos del checkout clásico.
+ */
+
+.checkfiedit-hidden {
+	display: none !important;
+}
+
+.checkfiedit-group-heading,
+.checkfiedit-group__title {
+	clear: both;
+}
+
+.checkfiedit-group-heading {
+	margin: 1.5em 0 0.5em;
+	padding: 0;
+	width: 100%;
+	float: none;
+}
+
+.checkfiedit-group__title {
+	margin: 0 0 0.25em;
+	font-size: 1.1em;
+}
+
+.checkfiedit-group__description {
+	margin: 0 0 0.5em;
+	opacity: 0.75;
+	font-size: 0.9em;
+}
+
+.checkfiedit-field .checkfiedit-description {
+	display: block;
+	margin-top: 0.25em;
+	font-size: 0.85em;
+	opacity: 0.75;
+}
+
+/* Grupos pintados por hook fuera del grid de WooCommerce. */
+.checkfiedit-group {
+	clear: both;
+	margin-bottom: 1em;
+}
+
+.checkfiedit-group::after {
+	content: "";
+	display: table;
+	clear: both;
+}
+
+/* Ficha del pedido en el escritorio. */
+.checkfiedit-admin-fields {
+	clear: both;
+	margin-top: 1em;
+}
+
+.checkfiedit-order-fields {
+	margin-top: 2em;
+}

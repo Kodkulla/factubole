@@ -45,13 +45,16 @@ class WCFP_Install {
 			'dte_boleta'            => 39,
 			'dte_nota_credito'      => 61,
 			'wasabil_enabled'       => 0,
-			'wasabil_api_base'      => 'https://app.wasabil.com/api',
+			'wasabil_api_base'      => 'https://api.wasabil.com/api',
 			'wasabil_api_key'       => '',
-			'wasabil_auth_header'   => 'Authorization',
-			'wasabil_auth_prefix'   => 'Bearer',
-			'wasabil_pdf_endpoint'  => '/documents/{tipo_dte}/{folio}/pdf',
 			'wasabil_webhook_email' => 1,
 			'wasabil_webhook_token' => '',
+			'wasabil_webhook_secret' => '',
+			'wasabil_auto_status'   => '',
+			'wasabil_send_email'    => 0,
+			'wasabil_company_giro_id'    => '',
+			'wasabil_company_address_id' => '',
+			'wasabil_shipping_name' => 'Despacho',
 		);
 	}
 
@@ -111,12 +114,15 @@ class WCFP_Install {
   ref_id bigint(20) unsigned DEFAULT 0,
   refund_id bigint(20) unsigned DEFAULT 0,
   motivo varchar(255) DEFAULT '',
+  wasabil_uuid varchar(64) DEFAULT '',
+  doc_date date DEFAULT NULL,
   uploaded_at datetime DEFAULT CURRENT_TIMESTAMP,
   email_sent tinyint(1) DEFAULT 0,
   email_error text DEFAULT NULL,
   PRIMARY KEY  (id),
   KEY order_id (order_id),
-  KEY tipo_folio (tipo,folio)
+  KEY tipo_folio (tipo,folio),
+  KEY wasabil_uuid (wasabil_uuid)
 ) $cc;"
 		);
 	}

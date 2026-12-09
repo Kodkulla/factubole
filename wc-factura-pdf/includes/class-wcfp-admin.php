@@ -442,107 +442,166 @@ class WCFP_Admin {
 		if ( isset( $_POST['wcfp_save_wasabil'] ) && check_admin_referer( 'wcfp_save_wasabil' ) ) {
 			wcfp_set_opt( 'wasabil_enabled', isset( $_POST['wasabil_enabled'] ) ? 1 : 0 );
 			wcfp_set_opt( 'wasabil_webhook_email', isset( $_POST['wasabil_webhook_email'] ) ? 1 : 0 );
-			wcfp_set_opt( 'wasabil_api_base', esc_url_raw( wp_unslash( $_POST['wasabil_api_base'] ?? '' ) ) );
-			wcfp_set_opt( 'wasabil_pdf_endpoint', sanitize_text_field( wp_unslash( $_POST['wasabil_pdf_endpoint'] ?? '' ) ) );
-			wcfp_set_opt( 'wasabil_auth_header', preg_replace( '/[^A-Za-z0-9\-_]/', '', wp_unslash( $_POST['wasabil_auth_header'] ?? 'Authorization' ) ) );
-			wcfp_set_opt( 'wasabil_auth_prefix', sanitize_text_field( wp_unslash( $_POST['wasabil_auth_prefix'] ?? '' ) ) );
+			wcfp_set_opt( 'wasabil_send_email', isset( $_POST['wasabil_send_email'] ) ? 1 : 0 );
+			$base = esc_url_raw( wp_unslash( $_POST['wasabil_api_base'] ?? '' ) );
+			wcfp_set_opt( 'wasabil_api_base', $base ? untrailingslashit( $base ) : WCFP_Wasabil_API::DEFAULT_BASE );
 			$key = trim( sanitize_text_field( wp_unslash( $_POST['wasabil_api_key'] ?? '' ) ) );
 			if ( '' !== $key && '********' !== $key ) {
-				wcfp_set_opt( 'wasabil_api_key', $key );
+				wcfp_set_opt( 'wasabil_api_key', preg_replace( '/^Bearer\s+/i', '', $key ) );
 			}
 			if ( isset( $_POST['wasabil_api_key_clear'] ) ) {
 				wcfp_set_opt( 'wasabil_api_key', '' );
 			}
+			$secret = trim( sanitize_text_field( wp_unslash( $_POST['wasabil_webhook_secret'] ?? '' ) ) );
+			if ( '' !== $secret && '********' !== $secret ) {
+				wcfp_set_opt( 'wasabil_webhook_secret', $secret );
+			}
+			if ( isset( $_POST['wasabil_webhook_secret_clear'] ) ) {
+				wcfp_set_opt( 'wasabil_webhook_secret', '' );
+			}
+			$status = sanitize_key( wp_unslash( $_POST['wasabil_auto_status'] ?? '' ) );
+			wcfp_set_opt( 'wasabil_auto_status', array_key_exists( 'wc-' . $status, wc_get_order_statuses() ) ? $status : '' );
+			wcfp_set_opt( 'wasabil_company_giro_id', absint( $_POST['wasabil_company_giro_id'] ?? 0 ) ?: '' );
+			wcfp_set_opt( 'wasabil_company_address_id', absint( $_POST['wasabil_company_address_id'] ?? 0 ) ?: '' );
+			wcfp_set_opt( 'wasabil_shipping_name', sanitize_text_field( wp_unslash( $_POST['wasabil_shipping_name'] ?? 'Despacho' ) ) ?: 'Despacho' );
+			$fields = array();
+			foreach ( array_keys( WCFP_Wasabil::field_map() ) as $k ) {
+				$fields[ $k ] = sanitize_text_field( wp_unslash( $_POST['wasabil_fields'][ $k ] ?? '' ) );
+			}
+			wcfp_set_opt( 'wasabil_fields', $fields );
 			$notice = '<div class="notice notice-success"><p>Ajustes de Wasabil guardados.</p></div>';
 		}
 		if ( isset( $_POST['wcfp_regen_token'] ) && check_admin_referer( 'wcfp_regen_token' ) ) {
 			wcfp_set_opt( 'wasabil_webhook_token', wp_generate_password( 32, false, false ) );
-			$notice = '<div class="notice notice-warning"><p>Token regenerado. Actualiza la URL del webhook donde la tengas configurada.</p></div>';
+			$notice = '<div class="notice notice-warning"><p>Token regenerado. Las emisiones nuevas usaran la URL nueva; si la pegaste en otro lado, actualizala.</p></div>';
 		}
 		if ( isset( $_POST['wcfp_clear_log'] ) && check_admin_referer( 'wcfp_clear_log' ) ) {
 			delete_option( WCFP_Wasabil::LOG_OPTION );
 		}
 		if ( isset( $_POST['wcfp_test_wasabil'] ) && check_admin_referer( 'wcfp_test_wasabil' ) ) {
-			$tt    = sanitize_key( wp_unslash( $_POST['test_tipo'] ?? 'factura' ) );
-			$tf    = sanitize_text_field( wp_unslash( $_POST['test_folio'] ?? '' ) );
-			$bytes = WCFP_Wasabil::fetch_pdf( $tt, $tf );
-			$url   = WCFP_Wasabil::pdf_url( $tt, $tf );
-			if ( is_wp_error( $bytes ) ) {
-				$notice = '<div class="notice notice-error"><p>&#10007; ' . esc_html( $bytes->get_error_message() ) . '<br><small>URL: <code>' . esc_html( $url ) . '</code></small></p></div>';
+			$who = WCFP_Wasabil_API::whoami();
+			if ( is_wp_error( $who ) ) {
+				$notice = '<div class="notice notice-error"><p>&#10007; ' . esc_html( $who->get_error_message() ) . '</p></div>';
 			} else {
-				$notice = '<div class="notice notice-success"><p>&#10003; PDF recibido (' . esc_html( wc_factura_pdf_format_bytes( strlen( $bytes ) ) ) . ') desde <code>' . esc_html( $url ) . '</code>. La integracion funciona.</p></div>';
+				$company = WCFP_Wasabil::find_value( $who, array( 'company_name', 'business_name', 'razon_social', 'name' ) );
+				$rut     = WCFP_Wasabil::find_value( $who, array( 'company_rut', 'rut' ) );
+				$notice  = '<div class="notice notice-success"><p>&#10003; Conectado a Wasabil' . ( $company ? ': <strong>' . esc_html( $company ) . '</strong>' : '' ) . ( $rut ? ' (' . esc_html( $rut ) . ')' : '' ) . '.';
+				if ( $rut && '99999999-K' === strtoupper( (string) $rut ) ) {
+					$notice .= ' Es la empresa de <strong>pruebas (sandbox)</strong>: los documentos no van al SII.';
+				}
+				$n       = count( WCFP_Wasabil_API::locations( true ) );
+				$notice .= ' ' . (int) $n . ' comunas cargadas.</p></div>';
 			}
 		}
+		if ( isset( $_POST['wcfp_refresh_locations'] ) && check_admin_referer( 'wcfp_refresh_locations' ) ) {
+			$n      = count( WCFP_Wasabil_API::locations( true ) );
+			$notice = '<div class="notice notice-' . ( $n ? 'success' : 'error' ) . '"><p>' . ( $n ? (int) $n . ' comunas cargadas desde Wasabil.' : 'No se pudieron cargar las comunas: revisa el token.' ) . '</p></div>';
+		}
 
-		$enabled = WCFP_Wasabil::is_enabled();
-		$has_key = '' !== (string) wcfp_opt( 'wasabil_api_key', '' );
-		$hook    = WCFP_Wasabil::webhook_url();
-		$log     = WCFP_Wasabil::get_log();
+		$enabled    = WCFP_Wasabil::is_enabled();
+		$has_key    = WCFP_Wasabil_API::has_token();
+		$has_secret = '' !== (string) wcfp_opt( 'wasabil_webhook_secret', '' );
+		$hook       = WCFP_Wasabil::webhook_url();
+		$log        = WCFP_Wasabil::get_log();
+		$map        = WCFP_Wasabil::field_map();
+		$locs       = get_option( WCFP_Wasabil_API::LOCATIONS_OPTION, array() );
+		$n_locs     = is_array( $locs ) && ! empty( $locs['items'] ) ? count( $locs['items'] ) : 0;
 		echo $notice; // phpcs:ignore
 		?>
-		<div style="max-width:860px;">
+		<div style="max-width:900px;">
 		<div style="background:#f0f6fc;border-left:4px solid #2271b1;padding:12px 16px;margin-bottom:18px;">
-			<strong>Como funciona.</strong> Emites la boleta, factura o nota de credito en Wasabil y el PDF queda adjunto al pedido de dos formas:
+			<strong>Como funciona.</strong>
 			<ol style="margin:8px 0 0 18px;">
-				<li><strong>Por folio (manual):</strong> en el pedido elige origen <em>Wasabil</em>, escribe el folio y pulsa <em>Adjuntar</em>. El plugin pide el PDF a la API de Wasabil.</li>
-				<li><strong>Automatico (webhook):</strong> configura en Wasabil, o en una automatizacion (Make, Zapier, n8n), un aviso a la URL de abajo con el n° de pedido, el tipo, el folio y el PDF.</li>
+				<li><strong>Emitir desde el pedido:</strong> la caja <em>Emitir en Wasabil</em> del pedido arma el documento con los datos del checkout (RUT, razon social, giro, direccion y comuna) y los productos <strong>con IVA incluido</strong>, de modo que el total del documento es igual a lo cobrado. Cuando el SII lo acepta, el PDF se adjunta solo.</li>
+				<li><strong>Emitido en la app de Wasabil:</strong> pon el n&deg; de pedido en el campo <em>Referencia</em> al emitir y se adjunta solo; o en el pedido elige origen <em>Wasabil</em> y escribe el folio.</li>
+				<li><strong>Automatico:</strong> opcionalmente, emite la boleta o factura (segun lo que eligio el cliente) al pasar el pedido a un estado.</li>
 			</ol>
 		</div>
 
 		<form method="post"><?php wp_nonce_field( 'wcfp_save_wasabil' ); ?>
 		<table class="form-table">
 			<tr><th>Activar integracion</th><td><label><input type="checkbox" name="wasabil_enabled" value="1" <?php checked( $enabled ); ?>> Usar Wasabil</label></td></tr>
-			<tr><th>URL base de la API</th><td>
-				<input type="url" name="wasabil_api_base" value="<?php echo esc_attr( wcfp_opt( 'wasabil_api_base', '' ) ); ?>" class="regular-text" placeholder="https://app.wasabil.com/api">
-			</td></tr>
-			<tr><th>API key</th><td>
+			<tr><th>Token de la API</th><td>
 				<input type="password" name="wasabil_api_key" value="<?php echo $has_key ? '********' : ''; ?>" class="regular-text" autocomplete="new-password">
 				<?php if ( $has_key ) : ?><label style="margin-left:8px;"><input type="checkbox" name="wasabil_api_key_clear" value="1"> Borrar</label><?php endif; ?>
-				<p class="description">Se obtiene en tu cuenta de Wasabil. No se muestra una vez guardada.</p>
+				<p class="description">Crealo en <a href="https://app.wasabil.com/api-tokens" target="_blank" rel="noopener">app.wasabil.com/api-tokens</a>. Se envia como <code>Authorization: Bearer</code>. No se muestra una vez guardado.</p>
 			</td></tr>
-			<tr><th>Cabecera de autenticacion</th><td>
-				<input type="text" name="wasabil_auth_header" value="<?php echo esc_attr( wcfp_opt( 'wasabil_auth_header', 'Authorization' ) ); ?>" style="width:180px;">
-				&nbsp;Prefijo <input type="text" name="wasabil_auth_prefix" value="<?php echo esc_attr( wcfp_opt( 'wasabil_auth_prefix', 'Bearer' ) ); ?>" style="width:100px;">
-				<p class="description">Se envia <code>Cabecera: Prefijo API_KEY</code>. Por ejemplo <code>Authorization: Bearer xxx</code>, o <code>X-API-Key</code> con prefijo vacio. Revisa la documentacion de la API de Wasabil.</p>
+			<tr><th>URL de la API</th><td>
+				<input type="url" name="wasabil_api_base" value="<?php echo esc_attr( WCFP_Wasabil_API::base() ); ?>" class="regular-text">
+				<p class="description">Normalmente <code><?php echo esc_html( WCFP_Wasabil_API::DEFAULT_BASE ); ?></code>.</p>
 			</td></tr>
-			<tr><th>Endpoint del PDF</th><td>
-				<input type="text" name="wasabil_pdf_endpoint" value="<?php echo esc_attr( wcfp_opt( 'wasabil_pdf_endpoint', '/documents/{tipo_dte}/{folio}/pdf' ) ); ?>" class="large-text code">
-				<p class="description">Ruta (relativa a la URL base, o URL completa) que devuelve el PDF de un documento. Variables: <code>{tipo_dte}</code> (33, 39, 61...), <code>{folio}</code>, <code>{tipo}</code> (factura, boleta, nota_credito). La respuesta puede ser el PDF directo o un JSON con el PDF en base64 o con su URL de descarga.</p>
+			<tr><th>Emision automatica</th><td>
+				<select name="wasabil_auto_status">
+					<option value="">&mdash; No, solo manual &mdash;</option>
+					<?php foreach ( wc_get_order_statuses() as $k => $label ) : ?>
+						<?php $k = substr( $k, 3 ); ?>
+						<option value="<?php echo esc_attr( $k ); ?>" <?php selected( wcfp_opt( 'wasabil_auto_status', '' ), $k ); ?>>Al pasar a "<?php echo esc_html( $label ); ?>"</option>
+					<?php endforeach; ?>
+				</select>
+				<p class="description">Emite la boleta o la factura segun lo que eligio el cliente. Si a una factura le faltan datos, queda una nota en el pedido para emitirla a mano.</p>
 			</td></tr>
-			<tr><th>Correo al recibir por webhook</th><td><label><input type="checkbox" name="wasabil_webhook_email" value="1" <?php checked( (int) wcfp_opt( 'wasabil_webhook_email', 1 ), 1 ); ?>> Enviar el correo al cliente automaticamente</label></td></tr>
+			<tr><th>Correos</th><td>
+				<label><input type="checkbox" name="wasabil_webhook_email" value="1" <?php checked( (int) wcfp_opt( 'wasabil_webhook_email', 1 ), 1 ); ?>> Enviar <strong>el correo de este plugin</strong> con el PDF cuando el documento llegue de Wasabil</label><br>
+				<label><input type="checkbox" name="wasabil_send_email" value="1" <?php checked( (int) wcfp_opt( 'wasabil_send_email', 0 ), 1 ); ?>> Que <strong>Wasabil</strong> tambien envie su correo al receptor</label>
+			</td></tr>
+			<tr><th>Nombre de la linea de envio</th><td><input type="text" name="wasabil_shipping_name" value="<?php echo esc_attr( wcfp_opt( 'wasabil_shipping_name', 'Despacho' ) ); ?>" class="regular-text"></td></tr>
+			<tr><th>Giro / sucursal emisora</th><td>
+				ID giro <input type="number" min="0" name="wasabil_company_giro_id" value="<?php echo esc_attr( wcfp_opt( 'wasabil_company_giro_id', '' ) ); ?>" style="width:100px;">
+				&nbsp;ID direccion <input type="number" min="0" name="wasabil_company_address_id" value="<?php echo esc_attr( wcfp_opt( 'wasabil_company_address_id', '' ) ); ?>" style="width:100px;">
+				<p class="description">Opcional. Vacio = los predeterminados de tu empresa en Wasabil.</p>
+			</td></tr>
+			<tr><th>Secreto de firma del webhook</th><td>
+				<input type="password" name="wasabil_webhook_secret" value="<?php echo $has_secret ? '********' : ''; ?>" class="regular-text" autocomplete="new-password">
+				<?php if ( $has_secret ) : ?><label style="margin-left:8px;"><input type="checkbox" name="wasabil_webhook_secret_clear" value="1"> Borrar</label><?php endif; ?>
+				<p class="description">Opcional. Si configuras un webhook en Wasabil (Configuracion &rarr; Webhooks), pega aqui su secreto para verificar la firma <code>X-Wasabil-Signature</code>. Las emisiones hechas desde el pedido no lo necesitan: usan la URL con token.</p>
+			</td></tr>
+		</table>
+
+		<h2 style="margin-top:20px;border-bottom:1px solid #eee;padding-bottom:8px;">Campos del checkout</h2>
+		<p class="description">De que campo del checkout sale cada dato de la factura. Los nombres por defecto son los del modulo <em>Campos del checkout</em>; tambien acepta claves de meta (<code>_billing_rut</code>) o campos de otros plugins. Si un dato no esta, se usa el de facturacion de WooCommerce (empresa o nombre, direccion, ciudad, correo).</p>
+		<table class="form-table">
+			<?php
+			$labels = array(
+				'tipo'    => 'Boleta o factura',
+				'rut'     => 'RUT',
+				'name'    => 'Razon social',
+				'giro'    => 'Giro',
+				'address' => 'Direccion',
+				'comuna'  => 'Comuna',
+				'email'   => 'Correo para la factura',
+			);
+			foreach ( $labels as $k => $label ) :
+				?>
+				<tr><th><?php echo esc_html( $label ); ?></th><td><input type="text" name="wasabil_fields[<?php echo esc_attr( $k ); ?>]" value="<?php echo esc_attr( $map[ $k ] ); ?>" class="regular-text code"></td></tr>
+			<?php endforeach; ?>
 		</table>
 		<?php self::button( 'wcfp_save_wasabil', 'Guardar ajustes de Wasabil' ); ?>
 		</form>
 
-		<h2 style="margin-top:30px;border-bottom:1px solid #eee;padding-bottom:8px;">Probar descarga</h2>
-		<form method="post" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><?php wp_nonce_field( 'wcfp_test_wasabil' ); ?>
-			<select name="test_tipo"><?php foreach ( wcfp_types() as $k => $tt ) : ?><option value="<?php echo esc_attr( $k ); ?>"><?php echo esc_html( $tt['label'] . ' (' . $tt['dte'] . ')' ); ?></option><?php endforeach; ?></select>
-			<input type="text" name="test_folio" placeholder="Folio" style="width:120px;" required>
-			<button type="submit" name="wcfp_test_wasabil" class="button" <?php disabled( ! $enabled ); ?>>Probar</button>
-			<?php if ( ! $enabled ) : ?><span class="description">Activa la integracion primero.</span><?php endif; ?>
-		</form>
+		<h2 style="margin-top:30px;border-bottom:1px solid #eee;padding-bottom:8px;">Probar conexion</h2>
+		<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+			<form method="post"><?php wp_nonce_field( 'wcfp_test_wasabil' ); ?>
+				<button type="submit" name="wcfp_test_wasabil" class="button" <?php disabled( ! $has_key ); ?>>Probar token</button>
+			</form>
+			<form method="post"><?php wp_nonce_field( 'wcfp_refresh_locations' ); ?>
+				<button type="submit" name="wcfp_refresh_locations" class="button" <?php disabled( ! $has_key ); ?>>Actualizar comunas</button>
+			</form>
+			<span class="description"><?php echo $n_locs ? esc_html( $n_locs . ' comunas en cache.' ) : 'Comunas aun no cargadas.'; ?> Para pruebas usa una cuenta sandbox (RUT 99999999-K): no consume folios reales.</span>
+		</div>
 
-		<h2 style="margin-top:30px;border-bottom:1px solid #eee;padding-bottom:8px;">Webhook (adjuntar automatico)</h2>
-		<p><strong>URL:</strong></p>
+		<h2 style="margin-top:30px;border-bottom:1px solid #eee;padding-bottom:8px;">Webhook</h2>
+		<p>Las emisiones hechas desde el pedido ya le indican a Wasabil esta URL. Tambien puedes registrarla en Wasabil &rarr; Webhooks para adjuntar los documentos que emitas desde la app (con el n&deg; de pedido en <em>Referencia</em>), o usarla desde Make, Zapier o n8n.</p>
 		<input type="text" readonly value="<?php echo esc_attr( $hook ); ?>" class="large-text code" onclick="this.select();">
-		<p class="description">Metodo <code>POST</code>, JSON o formulario. El token va en la URL, o en la cabecera <code>X-WCFP-Token</code> o <code>Authorization: Bearer</code>. Tratala como una contraseña.</p>
 		<details style="margin:10px 0;">
-			<summary style="cursor:pointer;font-weight:600;">Campos aceptados y ejemplo</summary>
+			<summary style="cursor:pointer;font-weight:600;">Formato generico (automatizaciones)</summary>
 			<table class="widefat striped" style="margin-top:8px;font-size:12px;">
-				<tr><th style="width:170px;">Pedido</th><td><code>order_id</code>, <code>order_number</code>, <code>pedido</code>, <code>numero_pedido</code>, <code>external_id</code>, <code>referencia</code>. Tambien detecta "pedido #123" en <code>observaciones</code> o <code>glosa</code>.</td></tr>
+				<tr><th style="width:170px;">Pedido</th><td><code>order_number</code>, <code>order_id</code>, <code>pedido</code>, <code>invoice_reference</code>, <code>referencia</code>. Tambien detecta "pedido #123" en <code>observaciones</code> o <code>glosa</code>.</td></tr>
 				<tr><th>Tipo</th><td><code>tipo</code> (factura, boleta, nota_credito) o <code>tipo_dte</code> (33/34, 39/41, 61)</td></tr>
 				<tr><th>Folio</th><td><code>folio</code></td></tr>
-				<tr><th>PDF</th><td><code>pdf_url</code> o <code>pdf_base64</code>. Si no viene y la API esta configurada, se descarga por folio. Tambien acepta el PDF binario en el cuerpo (<code>Content-Type: application/pdf</code>), con los demas datos en la URL.</td></tr>
-				<tr><th>Nota de credito</th><td><code>referencia_folio</code> (folio de la factura o boleta que modifica) y <code>motivo</code></td></tr>
-				<tr><th>Correo</th><td><code>send_email</code> 1/0 (opcional)</td></tr>
+				<tr><th>PDF</th><td><code>pdf_url</code> o <code>pdf_base64</code>; si no viene, se descarga de Wasabil por folio. Tambien acepta el PDF binario en el cuerpo.</td></tr>
+				<tr><th>Nota de credito</th><td><code>referencia_folio</code> y <code>motivo</code></td></tr>
 			</table>
-<pre style="background:#f6f7f7;padding:10px;margin-top:8px;overflow:auto;">{
-  "order_number": "1234",
-  "tipo_dte": 39,
-  "folio": "5678",
-  "pdf_url": "https://.../boleta-5678.pdf"
-}</pre>
-			<p class="description">Respuestas: <code>201</code> adjuntado, <code>200</code> ya existia, <code>404</code> pedido no encontrado, <code>400</code> datos incompletos, <code>401</code> token invalido.</p>
+<pre style="background:#f6f7f7;padding:10px;margin-top:8px;overflow:auto;">{ "order_number": "1234", "tipo_dte": 39, "folio": "5678", "pdf_url": "https://.../boleta.pdf" }</pre>
 		</details>
 		<form method="post" style="display:inline;"><?php wp_nonce_field( 'wcfp_regen_token' ); ?>
 			<button type="submit" name="wcfp_regen_token" class="button" onclick="return confirm('Regenerar el token? La URL anterior dejara de funcionar.')">Regenerar token</button>
@@ -639,7 +698,8 @@ class WCFP_Admin {
 			<tr><th>Version BD</th><td><?php echo esc_html( get_option( 'wc_factura_pdf_db_version', '-' ) ); ?></td></tr>
 			<tr><th>Suite Kodkulla</th><td><?php echo $suite; // phpcs:ignore ?></td></tr>
 			<tr><th>Menu</th><td><?php echo $menu; // phpcs:ignore ?></td></tr>
-			<tr><th>Wasabil</th><td><?php echo WCFP_Wasabil::is_enabled() ? ( WCFP_Wasabil::has_api() ? $ok( 'Activo con API' ) : $warn( 'Activo sin API key (solo webhook)' ) ) : '<span style="color:#999;">Desactivado</span>'; // phpcs:ignore ?></td></tr>
+			<tr><th>Wasabil</th><td><?php echo WCFP_Wasabil::is_enabled() ? ( WCFP_Wasabil::has_api() ? $ok( 'Activo con token' ) : $warn( 'Activo sin token (solo webhook)' ) ) : '<span style="color:#999;">Desactivado</span>'; // phpcs:ignore ?></td></tr>
+			<tr><th>Campos del checkout</th><td><?php echo ! empty( $GLOBALS['wcfp_checkfiedit_standalone'] ) ? $warn( 'Usando el plugin CheckFiEdit independiente: desactivalo, este plugin ya lo incluye' ) : ( class_exists( 'CheckFiEdit_Classic_Checkout', false ) ? $ok( 'Modulo integrado v' . esc_html( CHECKFIEDIT_VERSION ) ) : $warn( 'No cargado' ) ); // phpcs:ignore ?></td></tr>
 			<tr><th>Remitente</th><td><?php echo esc_html( wcfp_opt( 'email_from_name', get_bloginfo( 'name' ) ) . ' <' . wcfp_opt( 'email_from_address', get_option( 'admin_email' ) ) . '>' ); ?></td></tr>
 			<tr><th>WP Mail SMTP</th><td><?php echo ( defined( 'WPMS_PLUGIN_VER' ) || class_exists( 'WPMailSMTP\Core' ) ) ? $ok( 'Activo' ) : $warn( 'No detectado' ); // phpcs:ignore ?></td></tr>
 			<tr><th>Ghostscript</th><td><?php echo $gs ? $ok( esc_html( $gs ) ) : '<span style="color:#999;">No instalado</span>'; // phpcs:ignore ?></td></tr>
@@ -691,7 +751,10 @@ class WCFP_Admin {
 					<li>Adjuntar boletas, facturas y notas de credito PDF a pedidos WooCommerce</li>
 					<li>Folio por documento y referencia de la NC al documento que modifica</li>
 					<li>NC vinculada a un reembolso de WooCommerce, con motivo y monto en el correo</li>
-					<li>Integracion con Wasabil: importar por folio o recibir automaticamente por webhook</li>
+					<li>Emitir boletas, facturas y notas de credito en Wasabil desde el pedido, con precios con IVA incluido</li>
+					<li>Emision automatica por estado del pedido y PDF adjunto solo al ser aceptado por el SII</li>
+					<li>Importar por folio lo emitido en la app de Wasabil, o recibirlo por webhook</li>
+					<li>Campos del checkout (boleta/factura, RUT, razon social, giro, direccion, comuna) integrados</li>
 					<li>Adjuntar tambien desde una URL</li>
 					<li>Correo con detalle completo: productos, totales, envio, impuestos</li>
 					<li>Plantillas de correo separadas para facturas/boletas y para notas de credito</li>

@@ -24,6 +24,10 @@ class WCFP_Order_UI {
 		add_action( 'wp_ajax_wcfp_attach', array( __CLASS__, 'ajax_attach' ) );
 		add_action( 'wp_ajax_wcfp_resend', array( __CLASS__, 'ajax_resend' ) );
 		add_action( 'wp_ajax_wcfp_delete', array( __CLASS__, 'ajax_delete' ) );
+		add_action( 'wp_ajax_wcfp_wasabil_emit', array( __CLASS__, 'ajax_wasabil_emit' ) );
+		add_action( 'wp_ajax_wcfp_wasabil_check', array( __CLASS__, 'ajax_wasabil_check' ) );
+		add_action( 'wp_ajax_wcfp_wasabil_retry', array( __CLASS__, 'ajax_wasabil_retry' ) );
+		add_action( 'wp_ajax_wcfp_wasabil_dismiss', array( __CLASS__, 'ajax_wasabil_dismiss' ) );
 
 		add_filter( 'manage_edit-shop_order_columns', array( __CLASS__, 'add_column' ) );
 		add_filter( 'manage_woocommerce_page_wc-orders_columns', array( __CLASS__, 'add_column' ) );
@@ -75,15 +79,32 @@ class WCFP_Order_UI {
 				),
 			)
 		);
+		if ( WCFP_Wasabil::is_enabled() ) {
+			wp_enqueue_script( 'wcfp-wasabil', WC_FACTURA_PDF_URL . 'assets/wasabil.js', array( 'jquery', 'wcfp-admin' ), WC_FACTURA_PDF_VERSION, true );
+		}
 	}
 
 	/**
-	 * Registra el metabox.
+	 * Registra los metaboxes.
 	 */
 	public static function add_metabox() {
 		foreach ( array_unique( array( 'shop_order', wc_factura_pdf_screen_id() ) ) as $screen ) {
 			add_meta_box( 'wc_factura_pdf_metabox', '&#129534; Boleta / Factura / NC', array( __CLASS__, 'render_metabox' ), $screen, 'side', 'high' );
+			if ( WCFP_Wasabil::is_enabled() ) {
+				add_meta_box( 'wcfp_wasabil_metabox', '&#9889; Emitir en Wasabil', array( __CLASS__, 'render_wasabil_metabox' ), $screen, 'normal', 'high' );
+			}
 		}
+	}
+
+	/**
+	 * Tipo sugerido para el pedido (lo que eligió el cliente en el checkout).
+	 *
+	 * @param WC_Order $order Pedido.
+	 * @return string
+	 */
+	public static function suggested_type( $order ) {
+		$rec = WCFP_Wasabil::receiver_data( $order );
+		return $rec['tipo_explicito'] ? $rec['tipo'] : wcfp_tipo();
 	}
 
 	/**
@@ -99,6 +120,7 @@ class WCFP_Order_UI {
 		$order_id = $order->get_id();
 		$color    = wcfp_color();
 		$wasabil  = WCFP_Wasabil::is_enabled();
+		$sugg     = self::suggested_type( $order );
 		?>
 		<div id="wc-factura-pdf-wrap" class="wcfp-box" data-order-id="<?php echo esc_attr( $order_id ); ?>" style="--wcfp-color:<?php echo esc_attr( $color ); ?>;">
 			<input type="hidden" id="wc_factura_pdf_nonce" value="<?php echo esc_attr( wp_create_nonce( 'wc_factura_pdf_ajax_' . $order_id ) ); ?>">
@@ -108,7 +130,7 @@ class WCFP_Order_UI {
 			<label class="wcfp-lbl" for="wc-factura-tipo">Tipo de documento</label>
 			<select id="wc-factura-tipo" class="wcfp-field">
 				<?php foreach ( wcfp_types() as $key => $t ) : ?>
-					<option value="<?php echo esc_attr( $key ); ?>" <?php selected( wcfp_tipo(), $key ); ?>><?php echo esc_html( $t['label'] ); ?></option>
+					<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $sugg, $key ); ?>><?php echo esc_html( $t['label'] ); ?></option>
 				<?php endforeach; ?>
 			</select>
 
@@ -156,7 +178,7 @@ class WCFP_Order_UI {
 			</div>
 			<?php if ( $wasabil ) : ?>
 				<div class="wcfp-origin-panel" data-origin="wasabil" style="display:none;">
-					<p class="wcfp-muted" style="margin:0 0 8px;">Emite el documento en Wasabil, escribe aqui su folio y el plugin descargara el PDF.</p>
+					<p class="wcfp-muted" style="margin:0 0 8px;">Para un documento que emitiste directamente en la app de Wasabil: escribe arriba su folio y el plugin lo busca y descarga el PDF. Tip: si al emitir pones el n&deg; de pedido en "Referencia", se adjunta solo.</p>
 				</div>
 			<?php endif; ?>
 
@@ -309,9 +331,7 @@ class WCFP_Order_UI {
 			if ( '' === $args['folio'] ) {
 				wp_send_json_error( 'Indica el folio del documento emitido en Wasabil.' );
 			}
-			$args['source'] = 'wasabil';
-			$bytes          = WCFP_Wasabil::fetch_pdf( $tipo, $args['folio'] );
-			$result         = is_wp_error( $bytes ) ? $bytes : WCFP_Documents::create_from_bytes( $order, $bytes, $args );
+			$result = WCFP_Wasabil::import_by_folio( $order, $tipo, $args['folio'], $args );
 		} else {
 			if ( empty( $_FILES['pdf_file'] ) || UPLOAD_ERR_OK !== (int) $_FILES['pdf_file']['error'] ) {
 				$code = isset( $_FILES['pdf_file']['error'] ) ? (int) $_FILES['pdf_file']['error'] : '?';
@@ -362,6 +382,303 @@ class WCFP_Order_UI {
 		}
 		WCFP_Documents::delete( $fid );
 		self::respond( $order->get_id(), 'Documento eliminado del servidor.' );
+	}
+
+	/* ---------------------------------------------------------------
+	   Emitir en Wasabil
+	   --------------------------------------------------------------- */
+
+	/**
+	 * Metabox "Emitir en Wasabil".
+	 *
+	 * @param WP_Post|WC_Order $post_or_order Objeto.
+	 */
+	public static function render_wasabil_metabox( $post_or_order ) {
+		$order = ( $post_or_order instanceof WC_Order ) ? $post_or_order : wc_get_order( $post_or_order->ID );
+		if ( ! $order ) {
+			return;
+		}
+		$order_id = $order->get_id();
+		if ( ! WCFP_Wasabil_API::has_token() ) {
+			echo '<p>Falta el token de la API. <a href="' . esc_url( admin_url( 'admin.php?page=wc-factura-pdf&tab=wasabil' ) ) . '">Configurar Wasabil</a>.</p>';
+			return;
+		}
+		$rec     = WCFP_Wasabil::receiver_data( $order );
+		$has_tax = WCFP_Wasabil::has_tax_document( $order );
+		$tipo    = $has_tax ? 'nota_credito' : self::suggested_type( $order );
+		$comunas = WCFP_Wasabil_API::locations();
+		$match   = '' !== $rec['comuna'] ? WCFP_Wasabil_API::match_comuna( $rec['comuna'] ) : null;
+		$refunds = $order->get_refunds();
+		?>
+		<div id="wcfp-wasabil-wrap" class="wcfp-box wcfp-wbox" data-order-id="<?php echo esc_attr( $order_id ); ?>" data-has-tax="<?php echo $has_tax ? '1' : '0'; ?>" style="--wcfp-color:<?php echo esc_attr( wcfp_color() ); ?>;">
+			<input type="hidden" id="wcfp_w_nonce" value="<?php echo esc_attr( wp_create_nonce( 'wc_factura_pdf_ajax_' . $order_id ) ); ?>">
+
+			<div id="wcfp-w-pending"><?php echo self::pending_html( $order ); // phpcs:ignore ?></div>
+
+			<div class="wcfp-wgrid">
+				<div>
+					<label class="wcfp-lbl" for="wcfp-w-tipo">Documento a emitir</label>
+					<select id="wcfp-w-tipo" class="wcfp-field">
+						<?php foreach ( wcfp_types() as $key => $t ) : ?>
+							<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $tipo, $key ); ?>><?php echo esc_html( $t['label'] . ' (' . $t['dte'] . ')' ); ?></option>
+						<?php endforeach; ?>
+					</select>
+					<?php if ( $rec['tipo_explicito'] ) : ?>
+						<p class="wcfp-muted">El cliente pidio <strong><?php echo esc_html( strtolower( wcfp_label( $rec['tipo'] ) ) ); ?></strong> en el checkout.</p>
+					<?php endif; ?>
+					<?php if ( $has_tax ) : ?>
+						<p class="wcfp-muted">Este pedido ya tiene boleta o factura: solo se puede emitir una nota de credito.</p>
+					<?php endif; ?>
+
+					<div class="wcfp-w-sec" data-for="factura">
+						<p class="wcfp-lbl">Receptor de la factura</p>
+						<label class="wcfp-lbl" for="wcfp-w-rut">RUT</label>
+						<input type="text" id="wcfp-w-rut" class="wcfp-field" value="<?php echo esc_attr( $rec['rut'] ); ?>" placeholder="12.345.678-5">
+						<?php if ( '' !== $rec['rut'] && ! wcfp_rut_valid( $rec['rut'] ) ) : ?>
+							<span class="wcfp-err">RUT invalido: revisalo.</span>
+						<?php endif; ?>
+						<label class="wcfp-lbl" for="wcfp-w-name">Razon social</label>
+						<input type="text" id="wcfp-w-name" class="wcfp-field" maxlength="100" value="<?php echo esc_attr( $rec['name'] ); ?>">
+						<label class="wcfp-lbl" for="wcfp-w-giro">Giro</label>
+						<input type="text" id="wcfp-w-giro" class="wcfp-field" maxlength="80" value="<?php echo esc_attr( $rec['giro'] ); ?>">
+						<label class="wcfp-lbl" for="wcfp-w-address">Direccion</label>
+						<input type="text" id="wcfp-w-address" class="wcfp-field" maxlength="70" value="<?php echo esc_attr( $rec['address'] ); ?>">
+						<label class="wcfp-lbl" for="wcfp-w-comuna">Comuna</label>
+						<input type="text" id="wcfp-w-comuna" class="wcfp-field" list="wcfp-comunas" value="<?php echo esc_attr( $match ? $match['comuna'] : $rec['comuna'] ); ?>" autocomplete="off">
+						<?php if ( $comunas ) : ?>
+							<datalist id="wcfp-comunas">
+								<?php foreach ( $comunas as $c ) : ?>
+									<option value="<?php echo esc_attr( $c['comuna'] ); ?>"></option>
+								<?php endforeach; ?>
+							</datalist>
+							<?php if ( '' !== $rec['comuna'] && ! $match ) : ?>
+								<span class="wcfp-err">"<?php echo esc_html( $rec['comuna'] ); ?>" no es una comuna del SII: elige una de la lista.</span>
+							<?php endif; ?>
+						<?php endif; ?>
+					</div>
+
+					<label class="wcfp-lbl" for="wcfp-w-email">Correo del receptor</label>
+					<input type="email" id="wcfp-w-email" class="wcfp-field" value="<?php echo esc_attr( $rec['email'] ); ?>">
+
+					<div class="wcfp-w-sec" data-for="nota_credito">
+						<p class="wcfp-lbl">Nota de credito</p>
+						<label class="wcfp-lbl" for="wcfp-w-ref">Documento que modifica</label>
+						<select id="wcfp-w-ref" class="wcfp-field"><?php echo self::wasabil_ref_options_html( $order_id ); // phpcs:ignore ?></select>
+						<div class="wcfp-origins">
+							<label><input type="radio" name="wcfp-w-mode" value="total" checked> Anula todo el documento</label>
+							<label><input type="radio" name="wcfp-w-mode" value="parcial"> Devolucion parcial (monto)</label>
+						</div>
+						<div id="wcfp-w-partial" style="display:none;">
+							<?php if ( $refunds ) : ?>
+								<label class="wcfp-lbl" for="wcfp-w-refund">Reembolso</label>
+								<select id="wcfp-w-refund" class="wcfp-field">
+									<option value="0" data-amount="">&mdash; Ninguno &mdash;</option>
+									<?php foreach ( $refunds as $refund ) : ?>
+										<option value="<?php echo esc_attr( $refund->get_id() ); ?>" data-amount="<?php echo esc_attr( abs( (float) $refund->get_amount() ) ); ?>" data-reason="<?php echo esc_attr( $refund->get_reason() ); ?>">
+											<?php echo esc_html( wp_strip_all_tags( wc_price( abs( (float) $refund->get_amount() ), array( 'currency' => $order->get_currency() ) ) ) . ( $refund->get_reason() ? ' - ' . $refund->get_reason() : '' ) ); ?>
+										</option>
+									<?php endforeach; ?>
+								</select>
+							<?php endif; ?>
+							<label class="wcfp-lbl" for="wcfp-w-amount">Monto a acreditar (con IVA)</label>
+							<input type="number" id="wcfp-w-amount" class="wcfp-field" min="1" step="1">
+						</div>
+						<label class="wcfp-lbl" for="wcfp-w-motivo">Motivo</label>
+						<input type="text" id="wcfp-w-motivo" class="wcfp-field" maxlength="90" placeholder="Ej: Devolucion de producto">
+					</div>
+				</div>
+
+				<div>
+					<div class="wcfp-w-sec" data-for="factura boleta">
+						<p class="wcfp-lbl">Detalle que se enviara</p>
+						<?php echo self::lines_preview_html( $order ); // phpcs:ignore ?>
+					</div>
+
+					<label class="wcfp-check">
+						<input type="checkbox" id="wcfp-w-send-email" value="1" <?php checked( (int) wcfp_opt( 'wasabil_webhook_email', 1 ), 1 ); ?>> Enviar mi correo con el PDF al cliente cuando se emita
+					</label>
+					<?php if ( (int) wcfp_opt( 'wasabil_send_email', 0 ) ) : ?>
+						<p class="wcfp-muted">Wasabil tambien enviara su propio correo al receptor.</p>
+					<?php endif; ?>
+
+					<button type="button" id="wcfp-w-btn" class="button button-primary wcfp-btn">Emitir en Wasabil</button>
+					<div id="wcfp-w-msg" class="wcfp-msg" style="display:none;"></div>
+					<p class="wcfp-muted">Emitir usa un folio real y se informa al SII: revisa los datos antes. Si repites el clic no se emite dos veces.</p>
+				</div>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Vista previa de las líneas (precios con IVA incluido).
+	 *
+	 * @param WC_Order $order Pedido.
+	 * @return string
+	 */
+	public static function lines_preview_html( $order ) {
+		$lines = WCFP_Wasabil::build_details( $order );
+		if ( is_wp_error( $lines ) ) {
+			return '<p class="wcfp-err">' . esc_html( $lines->get_error_message() ) . '</p>';
+		}
+		$cur  = array( 'currency' => $order->get_currency() );
+		$html = '<table class="widefat striped wcfp-lines"><thead><tr><th>Item</th><th>Cant.</th><th>Precio c/IVA</th></tr></thead><tbody>';
+		foreach ( $lines as $l ) {
+			$html .= '<tr><td>' . esc_html( $l['name'] ) . '</td><td>' . esc_html( wc_format_decimal( $l['quantity'] ) ) . '</td><td>' . wp_kses_post( wc_price( $l['price'], $cur ) ) . '</td></tr>';
+		}
+		$total = WCFP_Wasabil::lines_total( $lines );
+		$html .= '</tbody><tfoot><tr><th colspan="2">Total</th><th>' . wp_kses_post( wc_price( $total, $cur ) ) . '</th></tr></tfoot></table>';
+		if ( abs( $total - (float) $order->get_total() ) >= 1 ) {
+			$html .= '<p class="wcfp-err">Ojo: el total del detalle no coincide con el total del pedido (' . wp_kses_post( wc_price( $order->get_total(), $cur ) ) . ').</p>';
+		}
+		$html .= '<p class="wcfp-muted">Se envian con IVA incluido (price_includes_taxes): Wasabil calcula el neto y el total del documento coincide con lo cobrado.</p>';
+		return $html;
+	}
+
+	/**
+	 * Documentos referenciables por una NC emitida en Wasabil (con folio).
+	 *
+	 * @param int $order_id Pedido.
+	 * @return string
+	 */
+	public static function wasabil_ref_options_html( $order_id ) {
+		$html = '';
+		foreach ( WCFP_Documents::for_order( $order_id ) as $doc ) {
+			if ( 'nota_credito' === $doc->tipo || '' === (string) $doc->folio ) {
+				continue;
+			}
+			$html .= '<option value="' . esc_attr( $doc->id ) . '">' . esc_html( WCFP_Documents::describe( $doc ) ) . '</option>';
+		}
+		return '' === $html ? '<option value="0">&mdash; Adjunta primero la boleta o factura (con folio) &mdash;</option>' : $html;
+	}
+
+	/**
+	 * Emisiones en curso.
+	 *
+	 * @param WC_Order $order Pedido.
+	 * @return string
+	 */
+	public static function pending_html( $order ) {
+		$pending = WCFP_Wasabil::get_pending( $order );
+		if ( ! $pending ) {
+			return '';
+		}
+		$html = '<p class="wcfp-lbl" style="margin-top:0;">En proceso en Wasabil</p><ul class="wcfp-list">';
+		foreach ( $pending as $uuid => $p ) {
+			$failed = WCFP_Wasabil_API::STATUS_FAILED === (int) $p['status'];
+			$html  .= '<li class="wcfp-item wcfp-t-' . esc_attr( $p['tipo'] ) . '">';
+			$html  .= '<span class="wcfp-badge">' . esc_html( wcfp_short_label( $p['tipo'] ) ) . '</span> ';
+			$html  .= '<strong class="' . ( $failed ? 'wcfp-err' : '' ) . '">' . esc_html( WCFP_Wasabil_API::status_label( $p['status'] ) ) . '</strong>';
+			$html  .= ' <span class="wcfp-muted">' . esc_html( date_i18n( 'd/m/Y H:i', (int) $p['created'] ) ) . ' &middot; ' . esc_html( substr( $uuid, 0, 8 ) ) . '</span>';
+			if ( ! empty( $p['error'] ) ) {
+				$html .= '<br><span class="wcfp-err">' . esc_html( $p['error'] ) . '</span>';
+			}
+			$html .= '<br><button type="button" class="button wcfp-mini wcfp-w-check" data-uuid="' . esc_attr( $uuid ) . '">Revisar estado</button> ';
+			if ( $failed || WCFP_Wasabil_API::STATUS_PENDING === (int) $p['status'] ) {
+				$html .= '<button type="button" class="button wcfp-mini wcfp-w-retry" data-uuid="' . esc_attr( $uuid ) . '">Reintentar</button> ';
+			}
+			$html .= '<button type="button" class="button wcfp-mini wcfp-danger wcfp-w-dismiss" data-uuid="' . esc_attr( $uuid ) . '" title="Dejar de seguir (no borra nada en Wasabil)">&times;</button>';
+			$html .= '</li>';
+		}
+		return $html . '</ul>';
+	}
+
+	/**
+	 * Respuesta AJAX de Wasabil (pendientes + lista de documentos).
+	 *
+	 * @param WC_Order $order   Pedido.
+	 * @param string   $message Mensaje.
+	 * @param array    $extra   Extra.
+	 */
+	private static function respond_wasabil( $order, $message, array $extra = array() ) {
+		$order = wc_get_order( $order->get_id() );
+		wp_send_json_success(
+			array_merge(
+				array(
+					'message'      => $message,
+					'pending_html' => self::pending_html( $order ),
+					'list_html'    => self::list_html( $order->get_id() ),
+					'ref_html'     => self::ref_options_html( $order->get_id() ),
+					'wref_html'    => self::wasabil_ref_options_html( $order->get_id() ),
+					'has_tax'      => WCFP_Wasabil::has_tax_document( $order ),
+					'has_pending'  => (bool) WCFP_Wasabil::get_pending( $order ),
+				),
+				$extra
+			)
+		);
+	}
+
+	/**
+	 * AJAX: emitir en Wasabil.
+	 */
+	public static function ajax_wasabil_emit() {
+		$order = self::ajax_order();
+		// phpcs:disable WordPress.Security.NonceVerification -- verificado en ajax_order().
+		$tipo = sanitize_key( wp_unslash( $_POST['tipo'] ?? '' ) );
+		if ( ! wcfp_is_type( $tipo ) ) {
+			wp_send_json_error( 'Tipo de documento no valido.' );
+		}
+		$in = array( 'send_email' => ! empty( $_POST['send_email'] ) );
+		foreach ( array( 'rut', 'name', 'giro', 'address', 'comuna', 'motivo', 'mode' ) as $k ) {
+			if ( isset( $_POST[ $k ] ) ) {
+				$in[ $k ] = sanitize_text_field( wp_unslash( $_POST[ $k ] ) );
+			}
+		}
+		if ( isset( $_POST['email'] ) ) {
+			$in['email'] = sanitize_email( wp_unslash( $_POST['email'] ) );
+		}
+		$in['ref_id']    = absint( $_POST['ref_id'] ?? 0 );
+		$in['refund_id'] = absint( $_POST['refund_id'] ?? 0 );
+		$in['amount']    = (float) wc_format_decimal( wp_unslash( $_POST['amount'] ?? 0 ) );
+		// phpcs:enable
+
+		$res = WCFP_Wasabil::emit( $order, $tipo, $in );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( $res->get_error_message() );
+		}
+		self::respond_wasabil( $order, $res['message'], array( 'attached' => WCFP_Wasabil_API::STATUS_ISSUED === (int) $res['status'] ) );
+	}
+
+	/**
+	 * UUID enviado por AJAX.
+	 *
+	 * @return string
+	 */
+	private static function ajax_uuid() {
+		return preg_replace( '/[^A-Za-z0-9\-]/', '', (string) wp_unslash( $_POST['uuid'] ?? '' ) ); // phpcs:ignore
+	}
+
+	/**
+	 * AJAX: revisar estado.
+	 */
+	public static function ajax_wasabil_check() {
+		$order = self::ajax_order();
+		$res   = WCFP_Wasabil::check( $order->get_id(), self::ajax_uuid() );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( $res->get_error_message() );
+		}
+		self::respond_wasabil( $order, $res['message'], array( 'attached' => 'attached' === $res['state'] ) );
+	}
+
+	/**
+	 * AJAX: reintentar emisión.
+	 */
+	public static function ajax_wasabil_retry() {
+		$order = self::ajax_order();
+		$res   = WCFP_Wasabil::retry( $order, self::ajax_uuid() );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( $res->get_error_message() );
+		}
+		self::respond_wasabil( $order, $res['message'] );
+	}
+
+	/**
+	 * AJAX: dejar de seguir una emisión.
+	 */
+	public static function ajax_wasabil_dismiss() {
+		$order = self::ajax_order();
+		WCFP_Wasabil::dismiss( $order, self::ajax_uuid() );
+		self::respond_wasabil( $order, 'Emision descartada del pedido.' );
 	}
 
 	/**

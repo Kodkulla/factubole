@@ -1,0 +1,377 @@
+/**
+ * CheckFiEdit - estilos del editor visual.
+ */
+
+.checkfiedit-editor {
+	max-width: 1100px;
+	margin-top: 16px;
+}
+
+/* --- Barra de herramientas --- */
+
+.checkfiedit-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: center;
+	justify-content: space-between;
+	position: sticky;
+	top: 32px;
+	z-index: 20;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	padding: 12px 16px;
+	margin-bottom: 16px;
+}
+
+.checkfiedit-toolbar__left,
+.checkfiedit-toolbar__right {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.checkfiedit-dirty {
+	color: #996800;
+	font-style: italic;
+}
+
+.checkfiedit-source {
+	color: #50575e;
+	font-size: 12px;
+}
+
+.checkfiedit-badge {
+	display: inline-block;
+	background: #f0f0f1;
+	border-radius: 3px;
+	padding: 2px 7px;
+	font-size: 12px;
+}
+
+.checkfiedit-badge--db {
+	background: #e6f2e8;
+	color: #14562a;
+}
+
+.checkfiedit-danger,
+.checkfiedit-danger:hover {
+	color: #b32d2e;
+}
+
+/* --- Grupos --- */
+
+.checkfiedit-group {
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	margin-bottom: 12px;
+}
+
+.checkfiedit-group.is-disabled {
+	opacity: 0.6;
+}
+
+.checkfiedit-group__head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 12px 16px;
+	flex-wrap: wrap;
+}
+
+.checkfiedit-group__toggle {
+	background: none;
+	border: 0;
+	cursor: pointer;
+	font-size: 15px;
+	font-weight: 600;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.checkfiedit-caret {
+	color: #787c82;
+	font-size: 12px;
+}
+
+.checkfiedit-group__actions {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.checkfiedit-switch {
+	font-size: 12px;
+	color: #50575e;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.checkfiedit-group__body {
+	border-top: 1px solid #f0f0f1;
+	padding: 16px;
+}
+
+.checkfiedit-tag {
+	background: #f0f0f1;
+	border-radius: 3px;
+	padding: 2px 7px;
+	font-size: 11px;
+	color: #50575e;
+	white-space: nowrap;
+}
+
+.checkfiedit-tag--cond {
+	background: #e8eefc;
+	color: #1d3c78;
+}
+
+/* --- Rejilla de controles --- */
+
+.checkfiedit-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 12px 16px;
+	margin-bottom: 12px;
+}
+
+.checkfiedit-grid label,
+.checkfiedit-wide {
+	display: block;
+	font-weight: 600;
+	font-size: 13px;
+}
+
+.checkfiedit-wide {
+	margin-bottom: 12px;
+}
+
+.checkfiedit-grid input[type="text"],
+.checkfiedit-grid input[type="number"],
+.checkfiedit-grid select,
+.checkfiedit-wide input[type="text"],
+.checkfiedit-wide select {
+	width: 100%;
+	margin-top: 4px;
+	font-weight: 400;
+}
+
+.checkfiedit-grid label input[type="checkbox"] {
+	margin-right: 6px;
+}
+
+.checkfiedit-editor .description {
+	font-weight: 400;
+	display: block;
+	margin-top: 3px;
+}
+
+/* --- Lista de campos --- */
+
+.checkfiedit-fields-title {
+	margin: 20px 0 8px;
+}
+
+.checkfiedit-fields {
+	margin: 0 0 12px;
+	padding: 0;
+	list-style: none;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+
+.checkfiedit-field-row + .checkfiedit-field-row {
+	border-top: 1px solid #f0f0f1;
+}
+
+.checkfiedit-field-row__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	flex-wrap: wrap;
+}
+
+.checkfiedit-field-row.is-open .checkfiedit-field-row__head {
+	background: #f6f7f7;
+}
+
+.checkfiedit-handle {
+	cursor: grab;
+	color: #a7aaad;
+	user-select: none;
+}
+
+.checkfiedit-field-row__title {
+	background: none;
+	border: 0;
+	cursor: pointer;
+	font-weight: 600;
+	padding: 0;
+	text-align: left;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.checkfiedit-field-row__title code {
+	font-weight: 400;
+	font-size: 11px;
+	background: #f0f0f1;
+}
+
+.checkfiedit-field-row__type {
+	color: #787c82;
+	font-size: 12px;
+}
+
+.checkfiedit-field-row__actions {
+	margin-left: auto;
+	display: flex;
+	gap: 8px;
+}
+
+.checkfiedit-field-editor {
+	padding: 16px;
+	border-top: 1px solid #f0f0f1;
+	background: #fbfbfc;
+}
+
+.checkfiedit-field-editor__footer {
+	margin: 16px 0 0;
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+
+.checkfiedit-section {
+	margin: 16px 0;
+	padding-top: 12px;
+	border-top: 1px dashed #dcdcde;
+}
+
+.checkfiedit-section h4 {
+	margin: 0 0 8px;
+}
+
+.checkfiedit-flags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+	font-size: 13px;
+}
+
+/* --- Opciones y condiciones --- */
+
+.checkfiedit-option,
+.checkfiedit-rule {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-bottom: 6px;
+	flex-wrap: wrap;
+}
+
+.checkfiedit-option input,
+.checkfiedit-rule input {
+	flex: 1 1 140px;
+}
+
+.checkfiedit-rule select {
+	flex: 0 1 auto;
+	max-width: 260px;
+}
+
+.checkfiedit-conditions__relation {
+	margin: 0 0 8px;
+	font-size: 13px;
+}
+
+/* --- Vista previa --- */
+
+.checkfiedit-preview {
+	margin-top: 28px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	padding: 16px 20px;
+}
+
+.checkfiedit-preview h2 {
+	margin-top: 0;
+}
+
+.checkfiedit-preview__group {
+	border-top: 1px solid #f0f0f1;
+	padding-top: 12px;
+	margin-top: 12px;
+}
+
+.checkfiedit-preview__field {
+	margin-bottom: 12px;
+	max-width: 420px;
+}
+
+.checkfiedit-preview__field label {
+	display: block;
+	font-weight: 600;
+	font-size: 13px;
+	margin-bottom: 3px;
+}
+
+.checkfiedit-preview__field input[type="text"],
+.checkfiedit-preview__field input[type="email"],
+.checkfiedit-preview__field input[type="tel"],
+.checkfiedit-preview__field input[type="number"],
+.checkfiedit-preview__field input[type="date"],
+.checkfiedit-preview__field input[type="password"],
+.checkfiedit-preview__field select,
+.checkfiedit-preview__field textarea {
+	width: 100%;
+}
+
+.checkfiedit-preview__radio {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-right: 16px;
+	font-weight: 400 !important;
+}
+
+.checkfiedit-required {
+	color: #b32d2e;
+}
+
+.checkfiedit-empty {
+	background: #fff;
+	border: 1px dashed #c3c4c7;
+	border-radius: 6px;
+	padding: 40px;
+	text-align: center;
+}
+
+.ui-sortable-helper {
+	background: #fff;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.checkfiedit-import {
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	padding: 12px 16px;
+	margin-bottom: 16px;
+}
+
+.checkfiedit-import textarea {
+	width: 100%;
+	font-family: Consolas, Monaco, monospace;
+	font-size: 12px;
+}

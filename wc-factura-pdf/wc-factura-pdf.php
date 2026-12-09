@@ -2,8 +2,8 @@
 /**
  * Plugin Name:          WC Boleta & Factura PDF
  * Plugin URI:           https://martemys.com
- * Description:          Adjunta boletas, facturas y notas de crédito PDF a pedidos WooCommerce. Correo personalizable, descarga en Mi Cuenta e integración con Wasabil.
- * Version:              3.0.0
+ * Description:          Boletas, facturas y notas de crédito para WooCommerce: campos de facturación en el checkout, emisión en Wasabil desde el pedido (precios con IVA incluido), PDF adjunto, correo al cliente y descarga en Mi Cuenta.
+ * Version:              4.0.0
  * Author:               Martemys
  * Author URI:           https://martemys.com
  * License:              GPL-2.0+
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WC_FACTURA_PDF_VERSION', '3.0.0' );
+define( 'WC_FACTURA_PDF_VERSION', '4.0.0' );
 define( 'WC_FACTURA_PDF_FILE', __FILE__ );
 define( 'WC_FACTURA_PDF_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WC_FACTURA_PDF_URL', plugin_dir_url( __FILE__ ) );
@@ -32,8 +32,12 @@ require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-documents.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-mailer.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-order-ui.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-my-account.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-wasabil-api.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-wasabil.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-admin.php';
+
+/* Campos del checkout (antes el plugin CheckFiEdit). */
+require_once WC_FACTURA_PDF_DIR . 'modules/checkout-fields/module.php';
 
 /* ================================================================
    INSTALACIÓN / ACTUALIZACIÓN
@@ -48,6 +52,7 @@ add_action(
 	function () {
 		if ( class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
 			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', __FILE__, true );
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', __FILE__, true );
 		}
 	}
 );
@@ -72,6 +77,18 @@ add_action(
 		WCFP_My_Account::init();
 		WCFP_Wasabil::init();
 		WCFP_Admin::init();
+
+		if ( ! empty( $GLOBALS['wcfp_checkfiedit_standalone'] ) ) {
+			add_action(
+				'admin_notices',
+				function () {
+					if ( ! current_user_can( 'activate_plugins' ) ) {
+						return;
+					}
+					echo '<div class="notice notice-warning"><p><strong>WC Boleta &amp; Factura PDF</strong> ya incluye los campos del checkout de <strong>CheckFiEdit</strong>. Desactiva el plugin CheckFiEdit independiente: la configuracion y los datos de los pedidos se mantienen.</p></div>';
+				}
+			);
+		}
 	},
 	20
 );

@@ -281,3 +281,82 @@ function wcfp_find_order( $ref ) {
 	}
 	return null;
 }
+
+/**
+ * Limpia un RUT: solo dígitos y K.
+ *
+ * @param string $rut RUT.
+ * @return string
+ */
+function wcfp_rut_clean( $rut ) {
+	return strtoupper( preg_replace( '/[^0-9kK]/', '', (string) $rut ) );
+}
+
+/**
+ * Formatea un RUT como 76123456-0.
+ *
+ * @param string $rut RUT.
+ * @return string
+ */
+function wcfp_rut_format( $rut ) {
+	$c = wcfp_rut_clean( $rut );
+	return strlen( $c ) < 2 ? $c : substr( $c, 0, -1 ) . '-' . substr( $c, -1 );
+}
+
+/**
+ * Valida un RUT chileno (módulo 11).
+ *
+ * @param string $rut RUT.
+ * @return bool
+ */
+function wcfp_rut_valid( $rut ) {
+	$c   = wcfp_rut_clean( $rut );
+	$num = substr( $c, 0, -1 );
+	$dv  = substr( $c, -1 );
+	if ( strlen( $num ) < 7 || strlen( $num ) > 9 || ! ctype_digit( $num ) ) {
+		return false;
+	}
+	$sum = 0;
+	$mul = 2;
+	for ( $i = strlen( $num ) - 1; $i >= 0; $i-- ) {
+		$sum += (int) $num[ $i ] * $mul;
+		$mul  = 7 === $mul ? 2 : $mul + 1;
+	}
+	$r   = 11 - ( $sum % 11 );
+	$exp = 11 === $r ? '0' : ( 10 === $r ? 'K' : (string) $r );
+	return $exp === $dv;
+}
+
+/**
+ * Valor de un campo del checkout (módulo Campos del checkout) o de una meta
+ * del pedido con ese nombre.
+ *
+ * @param WC_Order $order Pedido.
+ * @param string   $key   Clave del campo o meta key.
+ * @return string
+ */
+function wcfp_checkout_value( $order, $key ) {
+	$key = trim( (string) $key );
+	if ( '' === $key || ! $order instanceof WC_Order ) {
+		return '';
+	}
+	if ( function_exists( 'checkfiedit_get_value' ) ) {
+		$v = checkfiedit_get_value( $order, $key );
+		if ( '' !== $v ) {
+			return $v;
+		}
+	}
+	if ( is_callable( array( $order, 'get_' . $key ) ) && 0 === strpos( $key, 'billing_' ) ) {
+		$v = (string) call_user_func( array( $order, 'get_' . $key ) );
+		if ( '' !== $v ) {
+			return $v;
+		}
+	}
+	foreach ( array( $key, '_' . ltrim( $key, '_' ) ) as $meta ) {
+		$v = $order->get_meta( $meta, true );
+		if ( is_scalar( $v ) && '' !== (string) $v ) {
+			return (string) $v;
+		}
+	}
+	return '';
+}

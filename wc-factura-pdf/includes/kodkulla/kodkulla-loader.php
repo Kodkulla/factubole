@@ -1,85 +1,72 @@
 <?php
 /**
- * Kodkulla Suite — cargador compartido.
+ * Cargador de la librería compartida de Kodkulla Plugins.
  *
- * CONTRATO COMPARTIDO: este archivo debe ser idéntico en todos los plugins
- * Kodkulla. Cada plugin registra su copia embebida de la clase con
- * kodkulla_suite_register( $version, $ruta_de_la_clase ); en plugins_loaded
- * (prioridad 3) se carga la copia de mayor versión y se llama a
- * Kodkulla_Suite::init(), que avisa con do_action( 'kodkulla_suite_loaded' ).
+ * Todos los plugins de la suite incluyen una copia idéntica de este archivo y
+ * de class-kodkulla-suite.php. En tiempo de ejecución gana la copia con la
+ * versión más alta, y el menú "Kodkulla Plugins" se registra una sola vez sin
+ * importar cuántos plugins de la suite estén activos ni en qué orden carguen.
+ *
+ * Para añadir un plugin nuevo a la suite:
+ *   1. Copia la carpeta includes/kodkulla/ tal cual.
+ *   2. En el arranque del plugin:
+ *        require_once __DIR__ . '/includes/kodkulla/kodkulla-loader.php';
+ *        kodkulla_suite_register( '1.0.0', __DIR__ . '/includes/kodkulla/class-kodkulla-suite.php' );
+ *   3. Cuélgate del menú:
+ *        add_action( 'kodkulla_suite_loaded', function () { Kodkulla_Suite::register_plugin( array( ... ) ); } );
  *
  * @package Kodkulla
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
-}
-
-if ( ! isset( $GLOBALS['kodkulla_suite_sources'] ) || ! is_array( $GLOBALS['kodkulla_suite_sources'] ) ) {
-	$GLOBALS['kodkulla_suite_sources'] = array();
-}
+defined( 'ABSPATH' ) || exit;
 
 if ( ! function_exists( 'kodkulla_suite_register' ) ) {
-	/**
-	 * Registra una copia candidata de la clase Kodkulla_Suite.
-	 *
-	 * @param string $version    Versión de la copia (debe coincidir con Kodkulla_Suite::VERSION de esa copia).
-	 * @param string $class_file Ruta absoluta a class-kodkulla-suite.php (no al cargador).
-	 */
-	function kodkulla_suite_register( $version, $class_file ) {
-		if ( ! is_string( $version ) || '' === $version || ! is_string( $class_file ) || '' === $class_file ) {
-			return;
-		}
-		$GLOBALS['kodkulla_suite_sources'][ $class_file ] = $version;
-	}
-}
 
-if ( ! function_exists( 'kodkulla_suite_pick_source' ) ) {
 	/**
-	 * Devuelve la ruta de la copia con mayor versión que exista en disco.
+	 * Anota una copia candidata de la librería compartida.
 	 *
-	 * @return string Ruta o cadena vacía.
+	 * @param string $version Versión de esta copia.
+	 * @param string $file    Ruta a class-kodkulla-suite.php.
 	 */
-	function kodkulla_suite_pick_source() {
-		$best_file    = '';
-		$best_version = '0';
-		$sources      = isset( $GLOBALS['kodkulla_suite_sources'] ) ? (array) $GLOBALS['kodkulla_suite_sources'] : array();
-		foreach ( $sources as $file => $version ) {
-			if ( ! is_readable( $file ) ) {
-				continue;
-			}
-			if ( '' === $best_file || version_compare( $version, $best_version, '>' ) ) {
-				$best_file    = $file;
-				$best_version = $version;
-			}
+	function kodkulla_suite_register( $version, $file ) {
+		if ( ! isset( $GLOBALS['kodkulla_suite_sources'] ) ) {
+			$GLOBALS['kodkulla_suite_sources'] = array();
+			// Prioridad 3: antes de que los plugins de la suite arranquen (10).
+			add_action( 'plugins_loaded', 'kodkulla_suite_boot', 3 );
 		}
-		return $best_file;
-	}
-}
 
-if ( ! function_exists( 'kodkulla_suite_boot' ) ) {
+		$GLOBALS['kodkulla_suite_sources'][ (string) $version ] = $file;
+	}
+
 	/**
-	 * Carga la copia ganadora y arranca la suite. Se ejecuta una sola vez.
+	 * Carga la copia más reciente y avisa a los plugins de la suite.
 	 */
 	function kodkulla_suite_boot() {
-		static $done = false;
-		if ( $done ) {
+		if ( class_exists( 'Kodkulla_Suite' ) ) {
 			return;
 		}
-		$done = true;
 
-		if ( ! class_exists( 'Kodkulla_Suite', false ) ) {
-			$file = kodkulla_suite_pick_source();
-			if ( '' === $file ) {
-				return;
-			}
-			require_once $file;
+		$sources = $GLOBALS['kodkulla_suite_sources'];
+		uksort( $sources, 'version_compare' );
+		$file = end( $sources );
+
+		if ( ! $file || ! is_readable( $file ) ) {
+			return;
 		}
 
-		if ( class_exists( 'Kodkulla_Suite', false ) && is_callable( array( 'Kodkulla_Suite', 'init' ) ) ) {
-			Kodkulla_Suite::init();
+		require_once $file;
+
+		if ( ! class_exists( 'Kodkulla_Suite' ) ) {
+			return;
 		}
+
+		Kodkulla_Suite::init();
+
+		/**
+		 * Momento en que los plugins de la suite registran su página.
+		 *
+		 * @param string $version Versión de la librería que ha ganado.
+		 */
+		do_action( 'kodkulla_suite_loaded', Kodkulla_Suite::VERSION );
 	}
-
-	add_action( 'plugins_loaded', 'kodkulla_suite_boot', 3 );
 }

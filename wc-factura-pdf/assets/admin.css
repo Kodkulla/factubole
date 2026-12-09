@@ -23,3 +23,12 @@
 .wcfp-box .wcfp-t-nota_credito .wcfp-badge { background: #b32d2e; }
 .wcfp-box .wcfp-mini { font-size: 10px !important; line-height: 18px !important; min-height: 20px !important; padding: 0 6px !important; margin-left: 2px !important; }
 .wcfp-box .wcfp-danger { color: #c00 !important; border-color: #c00 !important; }
+
+/* Emitir en Wasabil */
+.wcfp-wbox .wcfp-wgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+@media (max-width: 960px) { .wcfp-wbox .wcfp-wgrid { grid-template-columns: 1fr; } }
+.wcfp-wbox .wcfp-w-sec { margin: 10px 0; padding: 10px; background: #f6f7f7; border-radius: 4px; }
+.wcfp-wbox .wcfp-w-sec > .wcfp-lbl:first-child { margin-top: 0; }
+.wcfp-wbox .wcfp-lines td, .wcfp-wbox .wcfp-lines th { padding: 4px 8px; }
+.wcfp-wbox .wcfp-lines td:not(:first-child), .wcfp-wbox .wcfp-lines th:not(:first-child) { text-align: right; white-space: nowrap; }
+.wcfp-wbox .wcfp-origins label { display: block; margin: 4px 0; }

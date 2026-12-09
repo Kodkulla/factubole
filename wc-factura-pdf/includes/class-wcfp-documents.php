@@ -89,6 +89,34 @@ class WCFP_Documents {
 	}
 
 	/**
+	 * Busca un documento por su UUID de Wasabil.
+	 *
+	 * @param string $uuid UUID.
+	 * @return object|null
+	 */
+	public static function find_by_uuid( $uuid ) {
+		if ( '' === (string) $uuid ) {
+			return null;
+		}
+		global $wpdb;
+		$t = wcfp_table();
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t WHERE wasabil_uuid=%s LIMIT 1", $uuid ) ); // phpcs:ignore
+	}
+
+	/**
+	 * Fecha del documento (YYYY-MM-DD), con respaldo en la fecha de subida.
+	 *
+	 * @param object $doc Fila.
+	 * @return string
+	 */
+	public static function doc_date( $doc ) {
+		if ( ! empty( $doc->doc_date ) && '0000-00-00' !== $doc->doc_date ) {
+			return $doc->doc_date;
+		}
+		return gmdate( 'Y-m-d', strtotime( $doc->uploaded_at ) );
+	}
+
+	/**
 	 * Texto corto que identifica un documento ("Factura N° 123" o nombre de archivo).
 	 *
 	 * @param object $doc Fila.
@@ -122,6 +150,8 @@ class WCFP_Documents {
 				'refund_id'  => 0,
 				'motivo'     => '',
 				'send_email' => false,
+				'wasabil_uuid' => '',
+				'doc_date'   => '',
 			)
 		);
 
@@ -218,10 +248,12 @@ class WCFP_Documents {
 				'ref_id'        => $ref_id,
 				'refund_id'     => $refund_id,
 				'motivo'        => substr( sanitize_text_field( (string) $args['motivo'] ), 0, 255 ),
+				'wasabil_uuid'  => substr( preg_replace( '/[^a-zA-Z0-9\-]/', '', (string) $args['wasabil_uuid'] ), 0, 64 ),
+				'doc_date'      => preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $args['doc_date'] ) ? $args['doc_date'] : current_time( 'Y-m-d' ),
 				'uploaded_at'   => current_time( 'mysql' ),
 				'email_sent'    => 0,
 			),
-			array( '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%d' )
+			array( '%d', '%d', '%s', '%d', '%s', '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%d' )
 		);
 		if ( false === $ok ) {
 			wp_delete_attachment( $attachment_id, true );
@@ -245,6 +277,7 @@ class WCFP_Documents {
 			'manual'  => '',
 			'url'     => ' (desde URL)',
 			'wasabil' => ' (desde Wasabil)',
+			'emitido' => ' (emitida en Wasabil)',
 			'webhook' => ' (webhook Wasabil)',
 		);
 		$origin_t = isset( $origin[ $args['source'] ] ) ? $origin[ $args['source'] ] : '';

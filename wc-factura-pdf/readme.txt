@@ -6,50 +6,59 @@ Tested up to: 6.9
 Requires PHP: 7.4
 WC requires at least: 6.0
 WC tested up to: 9.5
-Stable tag: 3.0.0
+Stable tag: 4.0.0
 License: GPLv2 or later
 
 Adjunta boletas, facturas y notas de credito PDF a pedidos de WooCommerce, notifica al cliente por correo e integra Wasabil. Parte de la suite Kodkulla.
 
 == Descripcion ==
 
-Desde el pedido puedes adjuntar un PDF de **Factura**, **Boleta** o **Nota de credito**:
+Boletas, facturas y notas de credito para WooCommerce, de punta a punta:
 
-* Subiendo el archivo, pegando una URL o trayendolo de **Wasabil** por su folio.
-* Con folio, para identificar el documento y evitar duplicados.
-* Las notas de credito indican el documento que modifican, el motivo y, si quieres, el reembolso de WooCommerce asociado.
-* El cliente recibe un correo con el PDF adjunto y el detalle de la compra. Las NC tienen su propia plantilla.
-* El cliente ve y descarga sus documentos en Mi cuenta > Pedidos.
+* **Checkout:** el cliente elige boleta o factura y, si es factura, deja RUT (validado), razon social, giro, direccion, comuna y correo. Es el modulo "Campos del checkout" (antes el plugin CheckFiEdit), que funciona en el checkout clasico y en el de bloques.
+* **Emitir en Wasabil desde el pedido:** la caja "Emitir en Wasabil" arma el documento con esos datos y lo emite por la API. Cuando el SII lo acepta, el PDF se adjunta solo y se envia al cliente.
+* **Adjuntar a mano:** subiendo el PDF, pegando una URL o trayendo por folio un documento emitido en la app de Wasabil.
+* **Notas de credito:** anulacion total o devolucion parcial, con referencia al documento que modifican, motivo y reembolso de WooCommerce asociado.
+* El cliente recibe un correo con el PDF y el detalle de la compra, y ve sus documentos en Mi cuenta > Pedidos.
 
 == Caracteristicas ==
 
-* Metabox en el pedido (compatible con HPOS)
-* Factura, boleta y nota de credito, con folio
-* NC con referencia a la factura o boleta, motivo y reembolso asociado
-* Integracion con Wasabil: importar por folio o webhook automatico
-* Adjuntar desde una URL
+* Campos del checkout configurables con condiciones (clasico y bloques)
+* Emision en Wasabil: boleta (39), factura (33) y nota de credito (61)
+* Precios enviados con IVA incluido (`price_includes_taxes`): el total del documento es igual a lo cobrado
+* Comuna validada contra la lista oficial de Wasabil, aunque el cliente la escriba sin tildes
+* Emision automatica opcional al cambiar el estado del pedido
+* PDF adjunto por webhook (con token o firma HMAC) y, de respaldo, por consulta programada del estado
+* Reintento de emisiones rechazadas sin duplicar folios (idempotency_key por pedido)
+* Importar por folio lo emitido en la app de Wasabil; adjuntar desde archivo o URL
 * Correo personalizable: asunto, titulo, intro, pie, colores, logo y dos estilos
 * Columna "Documentos" en la lista de pedidos y en Mi cuenta
-* Listado de documentos con filtro por tipo, busqueda por pedido, folio o archivo, y borrado masivo
+* Listado de documentos con filtros, busqueda y borrado masivo
 * Auto-eliminacion programada y compresion con Ghostscript
-* Diagnostico: prueba de correo, estado de la tabla, de la suite y de Wasabil
-* Menu en Kodkulla, con respaldo en WooCommerce
+* Compatible con HPOS; menu en Kodkulla con respaldo en WooCommerce
 
 == Instalacion ==
 
-1. Sube la carpeta `wc-factura-pdf` a `/wp-content/plugins/`.
-2. Activalo desde Plugins.
-3. Ve a **Kodkulla > Boletas / Facturas** para ajustar colores, correo y Wasabil.
+1. Sube la carpeta `wc-factura-pdf` a `/wp-content/plugins/` y activalo.
+2. **Si tenias el plugin CheckFiEdit, desactivalo:** este plugin ya lo incluye y usa la misma configuracion y los mismos datos de pedidos.
+3. Ve a **Kodkulla > Campos del checkout** para revisar los campos y a **Kodkulla > Boletas / Facturas** para el correo y Wasabil.
 
-Si ya tenias la version 2.x, los documentos guardados se conservan: la tabla `wp_wc_facturas_pdf` y las opciones `wc_factura_pdf_*` se actualizan solas.
+Al actualizar desde 2.x o 3.x, los documentos guardados se conservan: la tabla y las opciones se actualizan solas.
 
 == Wasabil ==
 
 En Kodkulla > Boletas / Facturas > Wasabil:
 
-1. Activa la integracion.
-2. **Importar por folio:** ingresa la URL base de la API, tu API key, la cabecera de autenticacion y el endpoint del PDF (`{tipo_dte}`, `{folio}` y `{tipo}` se reemplazan). Usa "Probar descarga" con un folio real. Despues, en el pedido elige el origen "Wasabil", escribe el folio y pulsa Adjuntar.
-3. **Webhook automatico:** copia la URL del webhook (incluye un token secreto) y configurala en Wasabil o en una automatizacion (Make, Zapier, n8n). Envia `order_number`, `tipo_dte` (33, 39 o 61), `folio` y `pdf_url` o `pdf_base64`. La seccion "Ultimas llamadas recibidas" muestra los campos que llegaron, para ajustar el mapeo.
+1. Activa la integracion y pega un token creado en https://app.wasabil.com/api-tokens. Pulsa "Probar token": tambien carga las comunas.
+2. Revisa "Campos del checkout": de que campo sale cada dato de la factura. Por defecto, los del modulo integrado.
+3. En el pedido, en la caja **Emitir en Wasabil**, revisa los datos (se pueden corregir ahi mismo) y pulsa Emitir. El documento aparece "En proceso" y se adjunta solo al ser aceptado.
+4. Opcional: emision automatica al pasar el pedido a un estado (por ejemplo, Completado).
+
+Para pruebas usa una cuenta sandbox de Wasabil (RUT 99999999-K): no consume folios reales.
+
+Si emites en la app de Wasabil, pon el n° de pedido en "Referencia" y registra la URL del webhook en Wasabil > Webhooks (con su secreto en los ajustes), o adjuntalo por folio desde el pedido.
+
+**Por que antes la factura salia con el IVA sumado dos veces:** los precios de la tienda ya incluyen IVA, y Wasabil, en facturas, asume por defecto que el precio es neto. Ahora se envia `price_includes_taxes: true` y Wasabil calcula el neto a partir del precio con IVA.
 
 == Suite Kodkulla (contrato compartido) ==
 
@@ -63,6 +72,14 @@ En Kodkulla > Boletas / Facturas > Wasabil:
 Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina se publica bajo WooCommerce (admin_menu prioridad 999) y se muestra un aviso.
 
 == Registro de cambios ==
+
+= 4.0.0 =
+* Integrado CheckFiEdit como modulo "Campos del checkout" (mismos datos y configuracion), con nuevo campo Comuna.
+* Emision de boletas, facturas y notas de credito en Wasabil desde el pedido, con precios con IVA incluido.
+* PDF adjunto automaticamente por webhook (token o firma HMAC) o consulta programada; reintento de emisiones fallidas.
+* Emision automatica por estado del pedido.
+* Importar por folio usando la API oficial de Wasabil (api.wasabil.com).
+* Respaldo de menu tambien para la pagina Campos del checkout.
 
 = 3.0.0 =
 * Reconstruccion del plugin en archivos separados.
