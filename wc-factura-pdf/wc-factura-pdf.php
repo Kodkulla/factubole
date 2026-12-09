@@ -1,0 +1,187 @@
+<?php
+/**
+ * Plugin Name:          WC Boleta & Factura PDF
+ * Plugin URI:           https://martemys.com
+ * Description:          Adjunta boletas, facturas y notas de crédito PDF a pedidos WooCommerce. Correo personalizable, descarga en Mi Cuenta e integración con Wasabil.
+ * Version:              3.0.0
+ * Author:               Martemys
+ * Author URI:           https://martemys.com
+ * License:              GPL-2.0+
+ * Text Domain:          wc-factura-pdf
+ * Requires at least:    5.8
+ * Requires PHP:         7.4
+ * WC requires at least: 6.0
+ * WC tested up to:      9.5
+ *
+ * @package WC_Factura_PDF
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'WC_FACTURA_PDF_VERSION', '3.0.0' );
+define( 'WC_FACTURA_PDF_FILE', __FILE__ );
+define( 'WC_FACTURA_PDF_DIR', plugin_dir_path( __FILE__ ) );
+define( 'WC_FACTURA_PDF_URL', plugin_dir_url( __FILE__ ) );
+define( 'WC_FACTURA_PDF_SLUG', 'wc-factura-pdf' );
+
+require_once WC_FACTURA_PDF_DIR . 'includes/functions.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-install.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-documents.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-mailer.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-order-ui.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-my-account.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-wasabil.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-admin.php';
+
+/* ================================================================
+   INSTALACIÓN / ACTUALIZACIÓN
+   ================================================================ */
+register_activation_hook( __FILE__, array( 'WCFP_Install', 'install' ) );
+register_deactivation_hook( __FILE__, array( 'WCFP_Install', 'deactivate' ) );
+add_action( 'plugins_loaded', array( 'WCFP_Install', 'maybe_upgrade' ), 5 );
+
+/* Compatibilidad HPOS. */
+add_action(
+	'before_woocommerce_init',
+	function () {
+		if ( class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', __FILE__, true );
+		}
+	}
+);
+
+/* ================================================================
+   ARRANQUE (requiere WooCommerce)
+   ================================================================ */
+add_action(
+	'plugins_loaded',
+	function () {
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			add_action(
+				'admin_notices',
+				function () {
+					echo '<div class="notice notice-error"><p><strong>WC Boleta &amp; Factura PDF</strong> requiere WooCommerce activo.</p></div>';
+				}
+			);
+			return;
+		}
+		WCFP_Documents::init();
+		WCFP_Order_UI::init();
+		WCFP_My_Account::init();
+		WCFP_Wasabil::init();
+		WCFP_Admin::init();
+	},
+	20
+);
+
+/* ================================================================
+   SUITE KODKULLA (contrato compartido) + FALLBACK DEFENSIVO
+   ================================================================ */
+$wcfp_kodkulla_loader = WC_FACTURA_PDF_DIR . 'includes/kodkulla/kodkulla-loader.php';
+$wcfp_kodkulla_class  = WC_FACTURA_PDF_DIR . 'includes/kodkulla/class-kodkulla-suite.php';
+
+if ( is_readable( $wcfp_kodkulla_loader ) && is_readable( $wcfp_kodkulla_class ) ) {
+	require_once $wcfp_kodkulla_loader;
+
+	if ( function_exists( 'kodkulla_suite_register' ) ) {
+		kodkulla_suite_register( '1.0.1', $wcfp_kodkulla_class );
+	}
+
+	add_action(
+		'kodkulla_suite_loaded',
+		function () {
+			if ( ! class_exists( 'WooCommerce' ) ) {
+				return;
+			}
+			try {
+				if ( class_exists( 'Kodkulla_Suite', false ) && is_callable( array( 'Kodkulla_Suite', 'register_plugin' ) ) ) {
+					Kodkulla_Suite::register_plugin(
+						array(
+							'slug'        => WC_FACTURA_PDF_SLUG,
+							'name'        => 'Boletas, Facturas y NC',
+							'menu_title'  => 'Boletas / Facturas',
+							'description' => 'Adjunta boletas, facturas y notas de crédito PDF a los pedidos, con correo al cliente e integración con Wasabil.',
+							'version'     => WC_FACTURA_PDF_VERSION,
+							'capability'  => 'manage_woocommerce',
+							'callback'    => array( 'WCFP_Admin', 'render_page' ),
+							'icon'        => '🧾',
+							'position'    => 20,
+						)
+					);
+				} else {
+					$GLOBALS['wcfp_suite_error'] = 'La copia activa de Kodkulla_Suite no expone register_plugin().';
+				}
+			} catch ( \Throwable $e ) {
+				$GLOBALS['wcfp_suite_error'] = $e->getMessage();
+			}
+		}
+	);
+} else {
+	$GLOBALS['wcfp_suite_missing'] = true;
+}
+
+/**
+ * Fallback: al final de admin_menu, si ningún menú muestra la página del
+ * plugin, se publica bajo WooCommerce. Activar este plugin nunca deja el
+ * admin sin menú.
+ */
+add_action(
+	'admin_menu',
+	function () {
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			return;
+		}
+		if ( wcfp_menu_page_exists( WC_FACTURA_PDF_SLUG ) ) {
+			return;
+		}
+		$GLOBALS['wcfp_menu_fallback'] = true;
+		add_submenu_page(
+			'woocommerce',
+			'WC Boleta & Factura PDF',
+			'Boletas/Facturas PDF',
+			'manage_woocommerce',
+			WC_FACTURA_PDF_SLUG,
+			array( 'WCFP_Admin', 'render_page' )
+		);
+	},
+	999
+);
+
+/**
+ * ¿Hay algún submenú que ya muestre este slug?
+ *
+ * @param string $slug Slug de la página.
+ * @return bool
+ */
+function wcfp_menu_page_exists( $slug ) {
+	global $submenu, $menu;
+	foreach ( (array) $submenu as $items ) {
+		foreach ( (array) $items as $item ) {
+			if ( isset( $item[2] ) && $item[2] === $slug ) {
+				return true;
+			}
+		}
+	}
+	foreach ( (array) $menu as $item ) {
+		if ( isset( $item[2] ) && $item[2] === $slug ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+add_action(
+	'admin_notices',
+	function () {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+		if ( ! empty( $GLOBALS['wcfp_suite_missing'] ) ) {
+			echo '<div class="notice notice-warning"><p><strong>WC Boleta &amp; Factura PDF:</strong> falta la carpeta <code>includes/kodkulla/</code>. El plugin funciona igual y su página está en <em>WooCommerce &rarr; Boletas/Facturas PDF</em>.</p></div>';
+		} elseif ( ! empty( $GLOBALS['wcfp_suite_error'] ) && ! empty( $GLOBALS['wcfp_menu_fallback'] ) ) {
+			echo '<div class="notice notice-warning"><p><strong>WC Boleta &amp; Factura PDF:</strong> no se pudo registrar en el menú Kodkulla (' . esc_html( $GLOBALS['wcfp_suite_error'] ) . '). La página está en <em>WooCommerce &rarr; Boletas/Facturas PDF</em>.</p></div>';
+		}
+	}
+);

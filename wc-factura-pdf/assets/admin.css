@@ -1,0 +1,25 @@
+/* WC Boleta & Factura PDF — metabox */
+.wcfp-box { --wcfp-color: #00A651; font-size: 12px; }
+.wcfp-box .wcfp-lbl { display: block; font-weight: 600; font-size: 12px; margin: 10px 0 4px; }
+.wcfp-box .wcfp-field { width: 100%; font-size: 12px; }
+.wcfp-box .wcfp-muted { color: #787c82; font-size: 11px; font-weight: 400; }
+.wcfp-box .wcfp-ok { color: var(--wcfp-color); }
+.wcfp-box .wcfp-err { color: #c00; }
+.wcfp-box .wcfp-origins { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.wcfp-box .wcfp-origins label { cursor: pointer; }
+.wcfp-box .wcfp-origin-panel { margin-bottom: 8px; }
+.wcfp-box .wcfp-pick { font-size: 12px !important; }
+.wcfp-box .wcfp-hidden-file { position: absolute; left: -9999px; opacity: 0; }
+.wcfp-box .wcfp-progress { background: #eee; border-radius: 3px; margin-bottom: 6px; height: 16px; overflow: hidden; }
+.wcfp-box #wc-factura-pdf-bar { background: var(--wcfp-color); height: 100%; width: 0; text-align: center; font-size: 10px; color: #fff; line-height: 16px; transition: width .2s; }
+.wcfp-box .wcfp-check { display: flex; align-items: center; gap: 6px; margin: 8px 0; cursor: pointer; }
+.wcfp-box .wcfp-btn { width: 100%; text-align: center; background: var(--wcfp-color) !important; border-color: var(--wcfp-color) !important; }
+.wcfp-box .wcfp-msg { margin-top: 8px; font-weight: 600; line-height: 1.4; }
+.wcfp-box .wcfp-list { margin: 0 0 6px; padding: 0; list-style: none; }
+.wcfp-box .wcfp-item { margin-bottom: 6px; padding: 6px 8px; background: #f6f7f7; border-radius: 3px; border-left: 3px solid var(--wcfp-color); font-size: 11px; line-height: 1.6; }
+.wcfp-box .wcfp-item a { color: var(--wcfp-color); }
+.wcfp-box .wcfp-item.wcfp-t-nota_credito { border-left-color: #b32d2e; }
+.wcfp-box .wcfp-badge { display: inline-block; background: var(--wcfp-color); color: #fff; font-size: 9px; padding: 0 5px; border-radius: 2px; margin-right: 4px; text-transform: uppercase; letter-spacing: .3px; }
+.wcfp-box .wcfp-t-nota_credito .wcfp-badge { background: #b32d2e; }
+.wcfp-box .wcfp-mini { font-size: 10px !important; line-height: 18px !important; min-height: 20px !important; padding: 0 6px !important; margin-left: 2px !important; }
+.wcfp-box .wcfp-danger { color: #c00 !important; border-color: #c00 !important; }
