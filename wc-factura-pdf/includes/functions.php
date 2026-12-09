@@ -360,3 +360,15 @@ function wcfp_checkout_value( $order, $key ) {
 	}
 	return '';
 }
+
+/**
+ * Corta un texto a N caracteres (no bytes: no rompe tildes ni eñes).
+ *
+ * @param string $s Texto.
+ * @param int    $n Largo máximo.
+ * @return string
+ */
+function wcfp_cut( $s, $n ) {
+	$s = trim( (string) $s );
+	return function_exists( 'mb_substr' ) ? mb_substr( $s, 0, $n, 'UTF-8' ) : substr( $s, 0, $n );
+}

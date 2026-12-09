@@ -133,12 +133,15 @@ class WCFP_Wasabil {
 		$tipo_raw = $val( 'tipo' );
 		$tipo     = ( false !== stripos( remove_accents( $tipo_raw ), 'factura' ) ) ? 'factura' : 'boleta';
 
+		$fb   = array(); // Datos tomados de la facturación de WooCommerce, no de la empresa.
 		$name = $val( 'name' );
 		if ( '' === $name ) {
+			$fb[] = 'name';
 			$name = $order->get_billing_company() ? $order->get_billing_company() : trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
 		}
 		$address = $val( 'address' );
 		if ( '' === $address ) {
+			$fb[] = 'address';
 			$address = trim( $order->get_billing_address_1() . ' ' . $order->get_billing_address_2() );
 		}
 		$comuna = $val( 'comuna' );
@@ -147,6 +150,7 @@ class WCFP_Wasabil {
 			$comuna = trim( wcfp_checkout_value( $order, 'empresa_comuna' ) );
 		}
 		if ( '' === $comuna ) {
+			$fb[]   = 'comuna';
 			$comuna = self::billing_comuna( $order );
 		}
 		$email = $val( 'email' );
@@ -164,7 +168,55 @@ class WCFP_Wasabil {
 			'comuna'         => $comuna,
 			'email'          => $email,
 			'phone'          => $order->get_billing_phone(),
+			'fallback'       => $fb,
 		);
+	}
+
+	/**
+	 * Completa con los datos públicos del SII lo que falte de una factura.
+	 *
+	 * En el checkout el cliente puede dejar solo el RUT (y el giro): razón
+	 * social, dirección y comuna se toman del SII a través de Wasabil.
+	 *
+	 * @param array $rec Receptor (receiver_data()).
+	 * @return array Con 'sii' => true si se usó el SII y 'giros' con las opciones.
+	 */
+	public static function complete_receiver( array $rec ) {
+		if ( ! wcfp_rut_valid( $rec['rut'] ?? '' ) || ! WCFP_Wasabil_API::has_token() ) {
+			return $rec;
+		}
+		$fb    = isset( $rec['fallback'] ) && is_array( $rec['fallback'] ) ? $rec['fallback'] : array();
+		$empty = function ( $k ) use ( $rec, $fb ) {
+			return '' === trim( (string) ( $rec[ $k ] ?? '' ) ) || in_array( $k, $fb, true );
+		};
+		$comuna_ok = ! $empty( 'comuna' ) && WCFP_Wasabil_API::match_comuna( $rec['comuna'] );
+		if ( ! $empty( 'name' ) && ! $empty( 'giro' ) && ! $empty( 'address' ) && $comuna_ok ) {
+			return $rec;
+		}
+		$sii = WCFP_Wasabil_API::sii_lookup( $rec['rut'] );
+		if ( is_wp_error( $sii ) ) {
+			return $rec;
+		}
+		$rec['giros'] = $sii['giros'];
+		$rec['sii']   = array();
+		foreach ( array( 'name', 'address' ) as $k ) {
+			if ( $empty( $k ) && '' !== $sii[ $k ] ) {
+				$rec[ $k ]     = $sii[ $k ];
+				$rec['sii'][] = $k;
+			}
+		}
+		if ( $empty( 'giro' ) && ! empty( $sii['giros'] ) ) {
+			$rec['giro']  = $sii['giros'][0];
+			$rec['sii'][] = 'giro';
+		}
+		// La comuna del SII acompaña a la dirección del SII; también reemplaza
+		// una comuna escrita que no es válida.
+		if ( '' !== $sii['comuna'] && ( ! $comuna_ok || in_array( 'address', $rec['sii'], true ) ) ) {
+			$rec['comuna'] = $sii['comuna'];
+			$rec['sii'][]  = 'comuna';
+		}
+		$rec['fallback'] = array_values( array_diff( $fb, $rec['sii'] ) );
+		return $rec;
 	}
 
 	/**
@@ -229,8 +281,9 @@ class WCFP_Wasabil {
 	public static function build_details( $order ) {
 		$decimals = (int) wc_get_price_decimals();
 		$lines    = array();
+		$with_sku = 'name' !== wcfp_opt( 'wasabil_line_name', 'sku' );
 
-		$add = function ( $name, $gross, $qty, $code = '' ) use ( &$lines, $decimals ) {
+		$add = function ( $name, $gross, $qty, $code = '' ) use ( &$lines, $decimals, $with_sku ) {
 			$gross = round( (float) $gross, $decimals );
 			$qty   = (float) $qty;
 			if ( $gross <= 0 || $qty <= 0 ) {
@@ -245,15 +298,33 @@ class WCFP_Wasabil {
 				$unit   = $gross;
 				$qty    = 1;
 			}
-			$max  = 80 - strlen( $suffix );
-			$name = ( function_exists( 'mb_substr' ) ? mb_substr( $name, 0, $max ) : substr( $name, 0, $max ) ) . $suffix;
+			// El SII admite 80 caracteres en el nombre de la línea. Con el SKU
+			// adelante el producto se identifica aunque el nombre se corte, y el
+			// nombre completo va en la descripción (que no tiene ese límite).
+			$code   = trim( (string) $code );
+			$full   = trim( (string) $name );
+			$prefix = ( $with_sku && '' !== $code ) ? $code . ' - ' : '';
+			$len    = function ( $t ) {
+				return function_exists( 'mb_strlen' ) ? mb_strlen( $t ) : strlen( $t );
+			};
+			$cut    = function ( $t, $n ) {
+				return function_exists( 'mb_substr' ) ? mb_substr( $t, 0, $n ) : substr( $t, 0, $n );
+			};
+			$room   = 80 - $len( $prefix ) - $len( $suffix );
+			$short  = $full;
+			if ( $len( $full ) > $room ) {
+				$short = rtrim( $cut( $full, max( 1, $room - 3 ) ) ) . '...';
+			}
 			$line = array(
-				'name'     => $name,
+				'name'     => $cut( $prefix . $short . $suffix, 80 ),
 				'price'    => round( $unit, $decimals ),
 				'quantity' => $qty,
 			);
+			if ( $short !== $full ) {
+				$line['description'] = $full;
+			}
 			if ( '' !== $code ) {
-				$line['code'] = substr( (string) $code, 0, 35 );
+				$line['code'] = substr( $code, 0, 35 );
 			}
 			$lines[] = $line;
 		};
@@ -349,7 +420,18 @@ class WCFP_Wasabil {
 			}
 		}
 
-		$rec = wp_parse_args( array_filter( $in, 'is_scalar' ), self::receiver_data( $order ) );
+		$given = array_filter(
+			$in,
+			function ( $v ) {
+				return is_scalar( $v ) && '' !== trim( (string) $v );
+			}
+		);
+		$rec   = wp_parse_args( $given, self::receiver_data( $order ) );
+		// Lo que se escribió en la caja del pedido manda: no es un dato de respaldo.
+		$rec['fallback'] = array_values( array_diff( $rec['fallback'], array_keys( $given ) ) );
+		if ( 'factura' === $tipo ) {
+			$rec = self::complete_receiver( $rec );
+		}
 
 		if ( 'nota_credito' === $tipo ) {
 			return self::build_nc_body( $order, $body, $in );
@@ -386,15 +468,15 @@ class WCFP_Wasabil {
 			}
 			$body['payment_method']   = 'contado';
 			$body['receiver_rut']     = wcfp_rut_format( $rec['rut'] );
-			$body['receiver_name']    = substr( $rec['name'], 0, 100 );
-			$body['receiver_giro']    = substr( $rec['giro'], 0, 80 );
-			$body['receiver_address'] = substr( $rec['address'], 0, 70 );
+			$body['receiver_name']    = wcfp_cut( $rec['name'], 100 );
+			$body['receiver_giro']    = wcfp_cut( $rec['giro'], 80 );
+			$body['receiver_address'] = wcfp_cut( $rec['address'], 70 );
 			$body['receiver_comuna']  = $comuna ? $comuna['comuna'] : $rec['comuna'];
 			if ( $comuna && $comuna['main_city'] ) {
 				$body['receiver_city'] = $comuna['main_city'];
 			}
 			if ( $rec['phone'] ) {
-				$body['receiver_contact'] = substr( $rec['phone'], 0, 80 );
+				$body['receiver_contact'] = wcfp_cut( $rec['phone'], 80 );
 			}
 		}
 

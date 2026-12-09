@@ -3,7 +3,7 @@
  * Plugin Name:          WC Boleta & Factura PDF
  * Plugin URI:           https://martemys.com
  * Description:          Boletas, facturas y notas de crédito para WooCommerce: campos de facturación en el checkout, emisión en Wasabil desde el pedido (precios con IVA incluido), PDF adjunto, correo al cliente y descarga en Mi Cuenta.
- * Version:              4.0.1
+ * Version:              4.1.0
  * Author:               Martemys
  * Author URI:           https://martemys.com
  * License:              GPL-2.0+
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WC_FACTURA_PDF_VERSION', '4.0.1' );
+define( 'WC_FACTURA_PDF_VERSION', '4.1.0' );
 define( 'WC_FACTURA_PDF_FILE', __FILE__ );
 define( 'WC_FACTURA_PDF_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WC_FACTURA_PDF_URL', plugin_dir_url( __FILE__ ) );
@@ -34,6 +34,7 @@ require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-order-ui.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-my-account.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-wasabil-api.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-wasabil.php';
+require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-checkout.php';
 require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-admin.php';
 
 /* Campos del checkout (antes el plugin CheckFiEdit). */
@@ -103,6 +104,7 @@ add_action(
 		WCFP_Order_UI::init();
 		WCFP_My_Account::init();
 		WCFP_Wasabil::init();
+		WCFP_Checkout::init();
 		WCFP_Admin::init();
 
 		if ( ! empty( $GLOBALS['wcfp_checkfiedit_standalone'] ) ) {

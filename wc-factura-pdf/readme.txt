@@ -6,7 +6,7 @@ Tested up to: 6.9
 Requires PHP: 7.4
 WC requires at least: 6.0
 WC tested up to: 9.5
-Stable tag: 4.0.1
+Stable tag: 4.1.0
 License: GPLv2 or later
 
 Adjunta boletas, facturas y notas de credito PDF a pedidos de WooCommerce, notifica al cliente por correo e integra Wasabil. Parte de la suite Kodkulla.
@@ -24,6 +24,7 @@ Boletas, facturas y notas de credito para WooCommerce, de punta a punta:
 == Caracteristicas ==
 
 * Campos del checkout configurables con condiciones (clasico y bloques)
+* Checkout por pasos y autocompletado de la factura con el RUT (datos del SII)
 * Emision en Wasabil: boleta (39), factura (33) y nota de credito (61)
 * Precios enviados con IVA incluido (`price_includes_taxes`): el total del documento es igual a lo cobrado
 * Comuna validada contra la lista oficial de Wasabil, aunque el cliente la escriba sin tildes
@@ -81,6 +82,13 @@ No se modifica nada del plugin de despacho, ni las regiones, ni el campo Ciudad,
 Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina se publica bajo WooCommerce (admin_menu prioridad 999) y se muestra un aviso.
 
 == Registro de cambios ==
+
+= 4.1.0 =
+* Checkout por pasos (Tus datos, Entrega, Envio y pago) para el checkout clasico, compatible con Oxygen / Breakdance. Valida cada paso antes de avanzar y, si el pedido vuelve con errores, lleva al paso del campo con problema.
+* Al pedir factura basta el RUT: razon social, giro (con la lista de giros de la empresa), direccion y comuna se completan con los datos publicos del SII via Wasabil. El cliente puede corregirlos.
+* Al emitir, lo que falte de la factura tambien se completa con el SII.
+* Seccion "Boleta o factura" propia, al final de los datos de facturacion, con el RUT primero.
+* Lineas del documento con el SKU adelante ("SKU - nombre", 80 caracteres) y el nombre completo en la descripcion. Configurable.
 
 = 4.0.1 =
 * Compatibilidad con Kodkulla Despacho por Comuna Chile: la comuna de la empresa (factura) ya no puede cambiar la tarifa de despacho. El campo pasa a llamarse empresa_municipio y los datos de la empresa se excluyen de la deteccion de comuna del despacho.

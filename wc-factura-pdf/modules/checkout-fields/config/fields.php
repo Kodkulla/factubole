@@ -117,9 +117,14 @@ return array(
 		 * Si elige "Boleta" quedan ocultos y no se exigen ni se guardan.
 		 */
 		'facturacion' => array(
-			'title'    => __( 'Documento tributario', 'checkfiedit' ),
-			'section'  => 'order',
-			'priority' => 100,
+			'title'           => __( 'Boleta o factura', 'checkfiedit' ),
+			'description'     => __( 'Si necesitas factura, con tu RUT completamos los datos de la empresa.', 'checkfiedit' ),
+			// Al final de los datos de facturación, con su propio título: así
+			// queda en el primer paso del checkout y WooCommerce lo valida.
+			'section'         => 'billing',
+			'priority'        => 200,
+			// En el checkout de bloques no hay sección propia: va con el pedido.
+			'blocks_location' => 'order',
 			'enabled'  => true,
 			'fields'   => array(
 
@@ -155,8 +160,8 @@ return array(
 					'placeholder'   => __( '76123456-0', 'checkfiedit' ),
 					'description'   => __( 'Con guion y dígito verificador.', 'checkfiedit' ),
 					'required'      => true,
-					'priority'      => 30,
-					'class'         => array( 'form-row-first' ),
+					'priority'    => 15,
+					'class'         => array( 'form-row-wide' ),
 					'maxlength'     => 12,
 					'sanitize'      => 'rut',
 					'validate'      => 'rut',
@@ -173,7 +178,7 @@ return array(
 					'placeholder' => __( 'Venta al por menor', 'checkfiedit' ),
 					'required'    => true,
 					'priority'    => 40,
-					'class'       => array( 'form-row-last' ),
+					'class'       => array( 'form-row-wide' ),
 					'show_if'     => array(
 						'field' => 'tipo_documento',
 						'value' => 'factura',

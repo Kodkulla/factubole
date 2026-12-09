@@ -406,6 +406,11 @@ class WCFP_Order_UI {
 		$rec     = WCFP_Wasabil::receiver_data( $order );
 		$has_tax = WCFP_Wasabil::has_tax_document( $order );
 		$tipo    = $has_tax ? 'nota_credito' : self::suggested_type( $order );
+		if ( 'factura' === $tipo ) {
+			$rec = WCFP_Wasabil::complete_receiver( $rec );
+		}
+		$sii_labels = array( 'name' => 'razon social', 'giro' => 'giro', 'address' => 'direccion', 'comuna' => 'comuna' );
+		$from_sii   = array_intersect_key( $sii_labels, array_flip( isset( $rec['sii'] ) ? (array) $rec['sii'] : array() ) );
 		$comunas = WCFP_Wasabil_API::locations();
 		$match   = '' !== $rec['comuna'] ? WCFP_Wasabil_API::match_comuna( $rec['comuna'] ) : null;
 		$refunds = $order->get_refunds();
@@ -432,6 +437,9 @@ class WCFP_Order_UI {
 
 					<div class="wcfp-w-sec" data-for="factura">
 						<p class="wcfp-lbl">Receptor de la factura</p>
+						<?php if ( $from_sii ) : ?>
+							<p class="wcfp-muted">&#10003; Completado con los datos del SII: <?php echo esc_html( implode( ', ', $from_sii ) ); ?>. Revisalo antes de emitir.</p>
+						<?php endif; ?>
 						<label class="wcfp-lbl" for="wcfp-w-rut">RUT</label>
 						<input type="text" id="wcfp-w-rut" class="wcfp-field" value="<?php echo esc_attr( $rec['rut'] ); ?>" placeholder="12.345.678-5">
 						<?php if ( '' !== $rec['rut'] && ! wcfp_rut_valid( $rec['rut'] ) ) : ?>
@@ -440,7 +448,17 @@ class WCFP_Order_UI {
 						<label class="wcfp-lbl" for="wcfp-w-name">Razon social</label>
 						<input type="text" id="wcfp-w-name" class="wcfp-field" maxlength="100" value="<?php echo esc_attr( $rec['name'] ); ?>">
 						<label class="wcfp-lbl" for="wcfp-w-giro">Giro</label>
-						<input type="text" id="wcfp-w-giro" class="wcfp-field" maxlength="80" value="<?php echo esc_attr( $rec['giro'] ); ?>">
+						<input type="text" id="wcfp-w-giro" class="wcfp-field" maxlength="80" value="<?php echo esc_attr( $rec['giro'] ); ?>"<?php echo ! empty( $rec['giros'] ) ? ' list="wcfp-giros"' : ''; ?>>
+						<?php if ( ! empty( $rec['giros'] ) ) : ?>
+							<datalist id="wcfp-giros">
+								<?php foreach ( $rec['giros'] as $g ) : ?>
+									<option value="<?php echo esc_attr( $g ); ?>"></option>
+								<?php endforeach; ?>
+							</datalist>
+							<?php if ( count( $rec['giros'] ) > 1 ) : ?>
+								<span class="wcfp-muted">La empresa tiene <?php echo (int) count( $rec['giros'] ); ?> giros en el SII: elige otro en la lista si corresponde.</span>
+							<?php endif; ?>
+						<?php endif; ?>
 						<label class="wcfp-lbl" for="wcfp-w-address">Direccion</label>
 						<input type="text" id="wcfp-w-address" class="wcfp-field" maxlength="70" value="<?php echo esc_attr( $rec['address'] ); ?>">
 						<label class="wcfp-lbl" for="wcfp-w-comuna">Comuna</label>

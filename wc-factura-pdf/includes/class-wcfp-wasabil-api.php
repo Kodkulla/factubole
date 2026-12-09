@@ -339,6 +339,87 @@ class WCFP_Wasabil_API {
 	}
 
 	/* ---------------------------------------------------------------
+	   Datos públicos del SII por RUT
+	   --------------------------------------------------------------- */
+
+	/**
+	 * POST /sii-pub: razón social, dirección, comuna, ciudad y giros de un RUT.
+	 *
+	 * Se guarda una semana por RUT (también los "no encontrado", un día) para
+	 * no repetir la consulta en cada intento del checkout.
+	 *
+	 * @param string $rut RUT en cualquier formato.
+	 * @return array|WP_Error [rut, name, address, comuna, city, giros[]]
+	 */
+	public static function sii_lookup( $rut ) {
+		$rut = wcfp_rut_format( $rut );
+		if ( ! wcfp_rut_valid( $rut ) ) {
+			return new WP_Error( 'wcfp_rut', 'RUT invalido.' );
+		}
+		$key    = 'wcfp_sii_' . md5( $rut );
+		$cached = get_transient( $key );
+		if ( is_array( $cached ) ) {
+			return empty( $cached['not_found'] ) ? $cached : new WP_Error( 'wcfp_sii_404', 'El SII no tiene datos para ese RUT.' );
+		}
+		$res = self::request( 'POST', '/sii-pub', array( 'rut' => $rut, 'allowSandboxRut' => true ), array(), array( 'timeout' => 15 ) );
+		if ( is_wp_error( $res ) ) {
+			$data = $res->get_error_data();
+			if ( isset( $data['status'] ) && in_array( (int) $data['status'], array( 404, 422 ), true ) ) {
+				set_transient( $key, array( 'not_found' => true ), DAY_IN_SECONDS );
+				return new WP_Error( 'wcfp_sii_404', 'El SII no tiene datos para ese RUT.' );
+			}
+			return $res;
+		}
+		$d = isset( $res['data'] ) && is_array( $res['data'] ) ? $res['data'] : array();
+		if ( empty( $d['name'] ) ) {
+			set_transient( $key, array( 'not_found' => true ), DAY_IN_SECONDS );
+			return new WP_Error( 'wcfp_sii_404', 'El SII no tiene datos para ese RUT.' );
+		}
+		$giros = array();
+		if ( ! empty( $d['actecos'] ) && is_array( $d['actecos'] ) ) {
+			foreach ( $d['actecos'] as $a ) {
+				if ( ! empty( $a['name'] ) ) {
+					$giros[] = self::nice( $a['name'] );
+				}
+			}
+		}
+		if ( ! $giros && ! empty( $d['giro'] ) ) {
+			$giros[] = self::nice( $d['giro'] );
+		}
+		$comuna = isset( $d['comuna'] ) ? (string) $d['comuna'] : '';
+		$match  = '' !== $comuna ? self::match_comuna( $comuna ) : null;
+		$out    = array(
+			'rut'     => $rut,
+			'name'    => trim( (string) $d['name'] ),
+			'address' => isset( $d['address'] ) ? self::nice( $d['address'], true ) : '',
+			'comuna'  => $match ? $match['comuna'] : self::nice( $comuna, true ),
+			'city'    => $match && $match['main_city'] ? $match['main_city'] : ( isset( $d['city'] ) ? self::nice( $d['city'], true ) : '' ),
+			'giros'   => array_values( array_unique( $giros ) ),
+		);
+		set_transient( $key, $out, WEEK_IN_SECONDS );
+		return $out;
+	}
+
+	/**
+	 * El SII entrega todo en mayúsculas: "AV. EJEMPLO 1234" -> "Av. Ejemplo 1234"
+	 * (con $title) o "VENTA AL POR MAYOR" -> "Venta al por mayor".
+	 *
+	 * @param string $s     Texto.
+	 * @param bool   $title Mayúscula en cada palabra.
+	 * @return string
+	 */
+	public static function nice( $s, $title = false ) {
+		$s = trim( preg_replace( '/\s+/', ' ', (string) $s ) );
+		if ( '' === $s || ! function_exists( 'mb_convert_case' ) || mb_strtoupper( $s, 'UTF-8' ) !== $s ) {
+			return $s;
+		}
+		if ( $title ) {
+			return mb_convert_case( $s, MB_CASE_TITLE, 'UTF-8' );
+		}
+		return mb_strtoupper( mb_substr( $s, 0, 1, 'UTF-8' ), 'UTF-8' ) . mb_strtolower( mb_substr( $s, 1, null, 'UTF-8' ), 'UTF-8' );
+	}
+
+	/* ---------------------------------------------------------------
 	   Comunas
 	   --------------------------------------------------------------- */
 

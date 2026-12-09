@@ -234,6 +234,8 @@ class WCFP_Admin {
 			wcfp_set_opt( 'tipo_documento', in_array( $tipo, array( 'factura', 'boleta' ), true ) ? $tipo : 'factura' );
 			wcfp_set_opt( 'delete_after_days', absint( $_POST['delete_days'] ?? 0 ) );
 			wcfp_set_opt( 'compress', isset( $_POST['compress'] ) ? 1 : 0 );
+			wcfp_set_opt( 'checkout_steps', isset( $_POST['checkout_steps'] ) ? 1 : 0 );
+			wcfp_set_opt( 'checkout_rut_lookup', isset( $_POST['checkout_rut_lookup'] ) ? 1 : 0 );
 			foreach ( array( 'factura', 'boleta', 'nota_credito' ) as $k ) {
 				$v = absint( $_POST[ 'dte_' . $k ] ?? 0 );
 				if ( $v ) {
@@ -268,6 +270,11 @@ class WCFP_Admin {
 				<label>Boleta <input type="number" name="dte_boleta" value="<?php echo esc_attr( wcfp_opt( 'dte_boleta', 39 ) ); ?>" style="width:70px;"></label>&nbsp;&nbsp;
 				<label>Nota de credito <input type="number" name="dte_nota_credito" value="<?php echo esc_attr( wcfp_opt( 'dte_nota_credito', 61 ) ); ?>" style="width:70px;"></label>
 				<p class="description">Se usan para pedir el PDF a Wasabil. Si emites exentas, usa 34 (factura exenta) o 41 (boleta exenta).</p>
+			</td></tr>
+			<tr><th>Checkout</th><td>
+				<label><input type="checkbox" name="checkout_steps" value="1" <?php checked( (int) wcfp_opt( 'checkout_steps', 1 ), 1 ); ?>> Checkout por pasos (Tus datos &rarr; Entrega &rarr; Envio y pago)</label><br>
+				<label><input type="checkbox" name="checkout_rut_lookup" value="1" <?php checked( (int) wcfp_opt( 'checkout_rut_lookup', 1 ), 1 ); ?>> Al pedir factura, completar razon social, giro, direccion y comuna con el RUT (datos publicos del SII via Wasabil)</label>
+				<p class="description">Funciona con el checkout clasico de WooCommerce, que es el que usan Oxygen / Breakdance. El autocompletado necesita el token de Wasabil<?php echo WCFP_Wasabil_API::has_token() ? '' : ' (<strong>aun no configurado</strong>)'; ?>.</p>
 			</td></tr>
 			<tr><th>Auto-eliminar documentos</th><td>
 				<select name="delete_days">
@@ -463,6 +470,7 @@ class WCFP_Admin {
 			wcfp_set_opt( 'wasabil_auto_status', array_key_exists( 'wc-' . $status, wc_get_order_statuses() ) ? $status : '' );
 			wcfp_set_opt( 'wasabil_company_giro_id', absint( $_POST['wasabil_company_giro_id'] ?? 0 ) ?: '' );
 			wcfp_set_opt( 'wasabil_company_address_id', absint( $_POST['wasabil_company_address_id'] ?? 0 ) ?: '' );
+			wcfp_set_opt( 'wasabil_line_name', 'name' === ( $_POST['wasabil_line_name'] ?? '' ) ? 'name' : 'sku' );
 			wcfp_set_opt( 'wasabil_shipping_name', sanitize_text_field( wp_unslash( $_POST['wasabil_shipping_name'] ?? 'Despacho' ) ) ?: 'Despacho' );
 			$fields = array();
 			foreach ( array_keys( WCFP_Wasabil::field_map() ) as $k ) {
@@ -543,6 +551,13 @@ class WCFP_Admin {
 			<tr><th>Correos</th><td>
 				<label><input type="checkbox" name="wasabil_webhook_email" value="1" <?php checked( (int) wcfp_opt( 'wasabil_webhook_email', 1 ), 1 ); ?>> Enviar <strong>el correo de este plugin</strong> con el PDF cuando el documento llegue de Wasabil</label><br>
 				<label><input type="checkbox" name="wasabil_send_email" value="1" <?php checked( (int) wcfp_opt( 'wasabil_send_email', 0 ), 1 ); ?>> Que <strong>Wasabil</strong> tambien envie su correo al receptor</label>
+			</td></tr>
+			<tr><th>Nombre de los productos</th><td>
+				<select name="wasabil_line_name">
+					<option value="sku" <?php selected( wcfp_opt( 'wasabil_line_name', 'sku' ), 'sku' ); ?>>SKU - nombre (recomendado)</option>
+					<option value="name" <?php selected( wcfp_opt( 'wasabil_line_name', 'sku' ), 'name' ); ?>>Solo el nombre</option>
+				</select>
+				<p class="description">El SII admite 80 caracteres por linea. Con el SKU adelante el producto se reconoce aunque el nombre se corte; el nombre completo va en la descripcion de la linea. El SKU tambien se envia como codigo del producto.</p>
 			</td></tr>
 			<tr><th>Nombre de la linea de envio</th><td><input type="text" name="wasabil_shipping_name" value="<?php echo esc_attr( wcfp_opt( 'wasabil_shipping_name', 'Despacho' ) ); ?>" class="regular-text"></td></tr>
 			<tr><th>Giro / sucursal emisora</th><td>

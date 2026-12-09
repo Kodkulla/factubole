@@ -251,7 +251,10 @@ class CheckFiEdit_Classic_Checkout {
 			return self::fix_conditional_label( $html, $key, $args );
 		}
 
-		$out = '<div class="checkfiedit-group-heading" id="' . esc_attr( $key ) . '_field">';
+		// form-row + data-priority: el JS de direcciones de WooCommerce reordena
+		// las filas por prioridad, y sin esto el título saltaría al inicio.
+		$priority = isset( $args['priority'] ) ? (int) $args['priority'] : 0;
+		$out      = '<div class="form-row form-row-wide checkfiedit-group-heading" id="' . esc_attr( $key ) . '_field" data-priority="' . esc_attr( $priority ) . '">';
 
 		if ( ! empty( $args['heading'] ) ) {
 			$out .= '<h3 class="checkfiedit-group__title">' . esc_html( $args['heading'] ) . '</h3>';
