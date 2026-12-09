@@ -107,7 +107,7 @@ class WCFP_Wasabil {
 			'name'    => 'empresa_razon_social',
 			'giro'    => 'empresa_giro',
 			'address' => 'empresa_direccion',
-			'comuna'  => 'empresa_comuna',
+			'comuna'  => 'empresa_municipio',
 			'email'   => 'empresa_contacto_email',
 		);
 		$saved = wcfp_opt( 'wasabil_fields', array() );
@@ -142,8 +142,12 @@ class WCFP_Wasabil {
 			$address = trim( $order->get_billing_address_1() . ' ' . $order->get_billing_address_2() );
 		}
 		$comuna = $val( 'comuna' );
+		if ( '' === $comuna && 'empresa_municipio' === $m['comuna'] ) {
+			// Nombre usado en la 4.0.0.
+			$comuna = trim( wcfp_checkout_value( $order, 'empresa_comuna' ) );
+		}
 		if ( '' === $comuna ) {
-			$comuna = $order->get_billing_city();
+			$comuna = self::billing_comuna( $order );
 		}
 		$email = $val( 'email' );
 		if ( ! is_email( $email ) ) {
@@ -161,6 +165,59 @@ class WCFP_Wasabil {
 			'email'          => $email,
 			'phone'          => $order->get_billing_phone(),
 		);
+	}
+
+	/**
+	 * Comuna de los datos de facturación de WooCommerce.
+	 *
+	 * Según el plugin de courier o de despacho, la comuna queda en "Ciudad" o
+	 * en el selector de región/comuna (state). Se usa la primera que sea una
+	 * comuna válida del SII; si ninguna lo es, la ciudad tal cual.
+	 *
+	 * @param WC_Order $order Pedido.
+	 * @return string
+	 */
+	public static function billing_comuna( $order ) {
+		$city  = (string) $order->get_billing_city();
+		$state = (string) $order->get_billing_state();
+		$tries = array( $city );
+		// El selector "state" solo sirve si un courier lo reemplazó por comunas.
+		// Con las regiones estándar de WooCommerce se ignora: seis regiones se
+		// llaman igual que una comuna (Valparaíso, Antofagasta, Coquimbo...).
+		if ( '' !== $state && ! in_array( $state, self::wc_region_codes(), true ) ) {
+			$country = $order->get_billing_country() ? $order->get_billing_country() : 'CL';
+			$states  = WC()->countries ? WC()->countries->get_states( $country ) : array();
+			if ( is_array( $states ) && isset( $states[ $state ] ) ) {
+				$tries[] = html_entity_decode( (string) $states[ $state ], ENT_QUOTES, 'UTF-8' );
+			}
+			$tries[] = $state;
+		}
+		foreach ( $tries as $t ) {
+			if ( '' !== trim( $t ) && WCFP_Wasabil_API::match_comuna( $t ) ) {
+				return $t;
+			}
+		}
+		return $city;
+	}
+
+	/**
+	 * Códigos de las regiones de Chile que trae WooCommerce (CL-RM, CL-VS...).
+	 *
+	 * @return string[]
+	 */
+	public static function wc_region_codes() {
+		static $codes = null;
+		if ( null === $codes ) {
+			$codes = array();
+			$file  = function_exists( 'WC' ) ? WC()->plugin_path() . '/i18n/states.php' : '';
+			if ( $file && is_readable( $file ) ) {
+				$all = include $file;
+				if ( is_array( $all ) && ! empty( $all['CL'] ) ) {
+					$codes = array_map( 'strval', array_keys( $all['CL'] ) );
+				}
+			}
+		}
+		return $codes;
 	}
 
 	/**

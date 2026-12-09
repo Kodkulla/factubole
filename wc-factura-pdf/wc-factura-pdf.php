@@ -3,7 +3,7 @@
  * Plugin Name:          WC Boleta & Factura PDF
  * Plugin URI:           https://martemys.com
  * Description:          Boletas, facturas y notas de crédito para WooCommerce: campos de facturación en el checkout, emisión en Wasabil desde el pedido (precios con IVA incluido), PDF adjunto, correo al cliente y descarga en Mi Cuenta.
- * Version:              4.0.0
+ * Version:              4.0.1
  * Author:               Martemys
  * Author URI:           https://martemys.com
  * License:              GPL-2.0+
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WC_FACTURA_PDF_VERSION', '4.0.0' );
+define( 'WC_FACTURA_PDF_VERSION', '4.0.1' );
 define( 'WC_FACTURA_PDF_FILE', __FILE__ );
 define( 'WC_FACTURA_PDF_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WC_FACTURA_PDF_URL', plugin_dir_url( __FILE__ ) );
@@ -38,6 +38,33 @@ require_once WC_FACTURA_PDF_DIR . 'includes/class-wcfp-admin.php';
 
 /* Campos del checkout (antes el plugin CheckFiEdit). */
 require_once WC_FACTURA_PDF_DIR . 'modules/checkout-fields/module.php';
+
+/* ================================================================
+   CONVIVENCIA CON "KODKULLA DESPACHO POR COMUNA CHILE"
+   ================================================================
+   Ese plugin calcula el envío leyendo cualquier campo del checkout cuyo
+   nombre contenga "comuna", "city", "state"... Los datos de la empresa para
+   la factura (razón social, dirección, comuna tributaria) no son la
+   dirección de entrega: se sacan de su detección para que nunca cambien la
+   tarifa de despacho. */
+add_filter(
+	'kdc_detector_candidates',
+	function ( $candidates ) {
+		if ( ! is_array( $candidates ) ) {
+			return $candidates;
+		}
+		return array_values(
+			array_filter(
+				$candidates,
+				function ( $c ) {
+					$key = isset( $c['key'] ) ? (string) $c['key'] : '';
+					return ! preg_match( '#checkfiedit[_/\-]empresa[_\-]#i', $key );
+				}
+			)
+		);
+	},
+	5
+);
 
 /* ================================================================
    INSTALACIÓN / ACTUALIZACIÓN

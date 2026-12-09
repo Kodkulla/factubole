@@ -6,7 +6,7 @@ Tested up to: 6.9
 Requires PHP: 7.4
 WC requires at least: 6.0
 WC tested up to: 9.5
-Stable tag: 4.0.0
+Stable tag: 4.0.1
 License: GPLv2 or later
 
 Adjunta boletas, facturas y notas de credito PDF a pedidos de WooCommerce, notifica al cliente por correo e integra Wasabil. Parte de la suite Kodkulla.
@@ -60,6 +60,15 @@ Si emites en la app de Wasabil, pon el n° de pedido en "Referencia" y registra 
 
 **Por que antes la factura salia con el IVA sumado dos veces:** los precios de la tienda ya incluyen IVA, y Wasabil, en facturas, asume por defecto que el precio es neto. Ahora se envia `price_includes_taxes: true` y Wasabil calcula el neto a partir del precio con IVA.
 
+== Convivencia con Kodkulla Despacho por Comuna Chile ==
+
+El plugin de despacho calcula la tarifa leyendo los campos del checkout cuyo nombre contiene "comuna", "city", "state", etc. Los datos de la empresa para la factura no son la direccion de entrega, asi que:
+
+* El campo de comuna de la empresa se llama `empresa_municipio` (la etiqueta sigue siendo "Comuna de facturacion").
+* Los campos `empresa_*` se excluyen de su deteccion con el filtro `kdc_detector_candidates`, aunque se renombren en el editor.
+
+No se modifica nada del plugin de despacho, ni las regiones, ni el campo Ciudad, ni las tarifas.
+
 == Suite Kodkulla (contrato compartido) ==
 
 `includes/kodkulla/kodkulla-loader.php` y `includes/kodkulla/class-kodkulla-suite.php` deben ser **identicos** en todos los plugins Kodkulla (version 1.0.1). Si otro plugin Kodkulla ya tiene esos archivos, copialos sobre estos.
@@ -72,6 +81,10 @@ Si emites en la app de Wasabil, pon el n° de pedido en "Referencia" y registra 
 Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina se publica bajo WooCommerce (admin_menu prioridad 999) y se muestra un aviso.
 
 == Registro de cambios ==
+
+= 4.0.1 =
+* Compatibilidad con Kodkulla Despacho por Comuna Chile: la comuna de la empresa (factura) ya no puede cambiar la tarifa de despacho. El campo pasa a llamarse empresa_municipio y los datos de la empresa se excluyen de la deteccion de comuna del despacho.
+* Si falta la comuna de la empresa, se usa la de facturacion; el selector de region estandar de WooCommerce nunca se toma como comuna.
 
 = 4.0.0 =
 * Integrado CheckFiEdit como modulo "Campos del checkout" (mismos datos y configuracion), con nuevo campo Comuna.

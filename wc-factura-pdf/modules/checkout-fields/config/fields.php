@@ -193,7 +193,11 @@ return array(
 					),
 				),
 
-				'empresa_comuna' => array(
+				// La clave NO debe contener "comuna", "city", "ciudad", "state",
+				// "district" ni "localidad": el plugin Kodkulla Despacho por Comuna
+				// lee cualquier campo con esos nombres para calcular el envio, y
+				// esta es la comuna de la empresa, no la de entrega.
+				'empresa_municipio' => array(
 					'type'        => 'text',
 					'label'       => __( 'Comuna de facturación', 'checkfiedit' ),
 					'placeholder' => __( 'Providencia', 'checkfiedit' ),
