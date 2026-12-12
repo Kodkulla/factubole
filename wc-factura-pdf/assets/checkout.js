@@ -1,4 +1,4 @@
-/* Kodkulla Facturas — checkout: autocompletar la factura con el RUT */
+/* Kodkulla Facturas — checkout: autocompletar la factura con el RUT y "Crear una cuenta" junto al correo */
 (function ($) {
 	'use strict';
 
@@ -93,9 +93,38 @@
 		});
 	}
 
-	if (F.rut) {
+	if (F.rut && C.lookup) {
 		$(document.body).on('change blur', 'form.checkout [name="' + F.rut + '"]', function () {
 			lookup($(this));
 		});
 	}
+
+	/* ------------------------------------------------------------------
+	   "Crear una cuenta" justo después del correo
+	   ------------------------------------------------------------------
+	   Breakdance / Oxygen sube el correo al principio de la facturación, pero
+	   WooCommerce pinta "¿Crear una cuenta?" después de TODOS los campos de
+	   facturación, así que queda al final. Aquí el correo y "Crear una cuenta"
+	   se agrupan antes del resto. Se sacan del contenedor de campos porque el
+	   JS de direcciones de WooCommerce reordena todo lo que hay dentro. */
+
+	function placeAccount() {
+		if (!C.account) { return; }
+		var $acc = $('form.checkout .woocommerce-account-fields').first();
+		var $email = $('form.checkout #billing_email_field').first();
+		if (!$acc.length || !$email.length) { return; }
+		var $box = $('form.checkout .wcfp-contact-fields').first();
+		if (!$box.length) {
+			var $wrap = $email.closest('.woocommerce-billing-fields__field-wrapper');
+			// Solo si el correo va primero (como lo deja Breakdance): si va al
+			// final, moverlo arriba cambiaría el orden que eligió la tienda.
+			if (!$wrap.length || !$wrap.children('.form-row').first().is($email)) { return; }
+			$box = $('<div class="wcfp-contact-fields"></div>').insertBefore($wrap);
+		}
+		if (!$box.children('#billing_email_field').length) { $box.prepend($email); }
+		if (!$box.children('.woocommerce-account-fields').length) { $box.append($acc); }
+	}
+
+	$(placeAccount);
+	$(document.body).on('init_checkout updated_checkout', placeAccount);
 }(jQuery));

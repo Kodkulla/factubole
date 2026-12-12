@@ -6,7 +6,7 @@ Tested up to: 6.9
 Requires PHP: 7.4
 WC requires at least: 6.0
 WC tested up to: 9.5
-Stable tag: 4.3.0
+Stable tag: 4.4.0
 License: GPLv2 or later
 
 Boletas, facturas y notas de credito para WooCommerce: campos de facturacion en el checkout, emision en Wasabil, PDF adjunto (tambien a mano), correo al cliente. Parte de la suite Kodkulla.
@@ -82,6 +82,10 @@ No se modifica nada del plugin de despacho, ni las regiones, ni el campo Ciudad,
 Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina se publica bajo WooCommerce (admin_menu prioridad 999) y se muestra un aviso.
 
 == Registro de cambios ==
+
+= 4.4.0 =
+* "Crear una cuenta" aparece justo despues del correo. Breakdance / Oxygen sube el correo al inicio de la facturacion, pero WooCommerce pinta "Crear una cuenta" al final de todos los campos (despues de la seccion Boleta o factura). Se puede apagar en Ajustes > Checkout.
+* El campo Ciudad se muestra como "Ciudad / Comuna" en Chile. Es solo el texto: el campo sigue siendo billing_city, asi que BlueX, los couriers y el despacho por comuna funcionan igual. Se puede apagar en Ajustes > Checkout.
 
 = 4.3.0 =
 * Se elimina el checkout por pasos. El checkout vuelve a ser el de tu tema / Breakdance; se conserva el autocompletado de la factura con el RUT.

@@ -29,6 +29,40 @@ class WCFP_Checkout {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue' ), 30 );
 		add_action( 'wp_ajax_wcfp_rut_lookup', array( __CLASS__, 'ajax_rut_lookup' ) );
 		add_action( 'wp_ajax_nopriv_wcfp_rut_lookup', array( __CLASS__, 'ajax_rut_lookup' ) );
+		add_filter( 'woocommerce_get_country_locale', array( __CLASS__, 'city_label' ), 99 );
+	}
+
+	/**
+	 * ¿Mostrar "Crear una cuenta" justo después del correo?
+	 *
+	 * @return bool
+	 */
+	public static function account_after_email() {
+		return (bool) (int) wcfp_opt( 'checkout_account_after_email', 1 );
+	}
+
+	/**
+	 * Etiqueta "Ciudad / Comuna" para el campo Ciudad en Chile.
+	 *
+	 * Solo cambia el texto que se ve: el campo sigue siendo billing_city /
+	 * shipping_city, así que BlueX (que lo convierte en una lista de comunas),
+	 * los couriers y el despacho por comuna lo leen igual que antes. Se pone en
+	 * el "locale" de Chile para que WooCommerce no lo vuelva a "Ciudad" cuando
+	 * refresca el formulario con JavaScript.
+	 *
+	 * @param array $locale Locale por país.
+	 * @return array
+	 */
+	public static function city_label( $locale ) {
+		$label = trim( (string) wcfp_opt( 'checkout_city_label', 'Ciudad / Comuna' ) );
+		if ( '' === $label || ! is_array( $locale ) ) {
+			return $locale;
+		}
+		if ( ! isset( $locale['CL'] ) || ! is_array( $locale['CL'] ) ) {
+			$locale['CL'] = array();
+		}
+		$locale['CL']['city'] = array_merge( isset( $locale['CL']['city'] ) ? (array) $locale['CL']['city'] : array(), array( 'label' => $label ) );
+		return $locale;
 	}
 
 	/**
@@ -60,8 +94,9 @@ class WCFP_Checkout {
 		if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_wc_endpoint_url() ) {
 			return;
 		}
-		$lookup = self::lookup_enabled();
-		if ( ! $lookup ) {
+		$lookup  = self::lookup_enabled();
+		$account = self::account_after_email() && ! is_user_logged_in();
+		if ( ! $lookup && ! $account ) {
 			return;
 		}
 		$map    = WCFP_Wasabil::field_map();
@@ -79,6 +114,7 @@ class WCFP_Checkout {
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( self::NONCE ),
 				'lookup'  => $lookup,
+				'account' => $account,
 				'fields'  => $fields,
 				'color'   => wcfp_color(),
 				'i18n'    => array(

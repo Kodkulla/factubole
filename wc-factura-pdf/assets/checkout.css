@@ -1,6 +1,16 @@
-/* Kodkulla Facturas — autocompletado del RUT */
+/* Kodkulla Facturas — checkout */
 
 /* Notas bajo el RUT y el giro */
 form.checkout .wcfp-note { display: block; margin-top: 4px; font-size: 0.85em; opacity: 0.85; }
 form.checkout .wcfp-note--ok { color: #1a7f37; opacity: 1; }
 form.checkout .wcfp-note--err { color: #b32d2e; opacity: 1; }
+
+/* Correo + "Crear una cuenta" al inicio de la facturación (mismo espaciado que Breakdance) */
+form.checkout .wcfp-contact-fields {
+	display: flex;
+	flex-direction: column;
+	gap: var(--bde-woo-forms__spacing-between-fields, 16px);
+	margin-bottom: var(--bde-woo-forms__spacing-between-fields, 16px);
+}
+form.checkout .wcfp-contact-fields > .form-row { width: 100%; float: none; margin-bottom: 0; }
+form.checkout .wcfp-contact-fields > .woocommerce-account-fields { margin: 0; }
