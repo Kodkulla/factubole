@@ -491,6 +491,7 @@ class WCFP_Documents {
 				$order->add_order_note( 'Documento eliminado: ' . self::describe( $doc ) . ' - ' . $doc->filename, false, true );
 			}
 		}
+		do_action( 'wcfp_document_deleted', (int) $doc->id, (int) $doc->order_id );
 		return true;
 	}
 

@@ -6,7 +6,7 @@ Tested up to: 6.9
 Requires PHP: 7.4
 WC requires at least: 6.0
 WC tested up to: 9.5
-Stable tag: 4.4.0
+Stable tag: 4.5.0
 License: GPLv2 or later
 
 Boletas, facturas y notas de credito para WooCommerce: campos de facturacion en el checkout, emision en Wasabil, PDF adjunto (tambien a mano), correo al cliente. Parte de la suite Kodkulla.
@@ -61,6 +61,10 @@ Si emites en la app de Wasabil, pon el n° de pedido en "Referencia" y registra 
 
 **Por que antes la factura salia con el IVA sumado dos veces:** los precios de la tienda ya incluyen IVA, y Wasabil, en facturas, asume por defecto que el precio es neto. Ahora se envia `price_includes_taxes: true` y Wasabil calcula el neto a partir del precio con IVA.
 
+== Planilla de ventas (Google Sheets) ==
+
+La planilla de ventas lee los pedidos con la API de WooCommerce. Desde la 4.5.0 cada pedido trae el campo `kodkulla_documentos`, asi que Documento, Folio y Boleta/Factura anulada se llenan solos. El script actualizado esta en `google-sheets/ventas-apps-script.gs` del repositorio.
+
 == Convivencia con Kodkulla Despacho por Comuna Chile ==
 
 El plugin de despacho calcula la tarifa leyendo los campos del checkout cuyo nombre contiene "comuna", "city", "state", etc. Los datos de la empresa para la factura no son la direccion de entrega, asi que:
@@ -82,6 +86,10 @@ No se modifica nada del plugin de despacho, ni las regiones, ni el campo Ciudad,
 Respaldo: si falta la carpeta, o la copia ganadora no expone la API, la pagina se publica bajo WooCommerce (admin_menu prioridad 999) y se muestra un aviso.
 
 == Registro de cambios ==
+
+= 4.5.0 =
+* La API de pedidos de WooCommerce (/wp-json/wc/v3/orders) entrega las boletas, facturas y notas de credito de cada pedido (kodkulla_documentos: tipo, tipo DTE, folio, fecha, documento que modifica la NC, reembolso) y lo que pidio el cliente en el checkout (kodkulla_facturacion). Solo para quien ya tiene acceso a los pedidos por la API.
+* Al adjuntar o eliminar un documento, el pedido queda como modificado: las integraciones que leen pedidos modificados (como la planilla de ventas en Google Sheets) traen el folio nuevo solas.
 
 = 4.4.0 =
 * "Crear una cuenta" aparece justo despues del correo. Breakdance / Oxygen sube el correo al inicio de la facturacion, pero WooCommerce pinta "Crear una cuenta" al final de todos los campos (despues de la seccion Boleta o factura). Se puede apagar en Ajustes > Checkout.
