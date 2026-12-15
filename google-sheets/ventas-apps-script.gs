@@ -314,7 +314,9 @@ function onOpen() {
     .addSubMenu(ui.createMenu('Meses (congelar, descargar, eliminar)')
       .addItem('Congelar meses', 'congelarMeses')
       .addItem('Descargar meses (copia en Drive y Excel)', 'descargarMeses')
-      .addItem('Eliminar meses', 'eliminarMeses'))
+      .addItem('Eliminar meses', 'eliminarMeses')
+      .addSeparator()
+      .addItem('Empezar de cero desde una fecha', 'empezarDeCero'))
     .addSeparator()
     .addItem('Actualizar hojas a esta versión', 'actualizarHojas')
     .addToUi();
@@ -2994,6 +2996,92 @@ function eliminarMeses() {
   ui.alert('Listo: se eliminaron las ventas hasta ' + mmAaaa(clave) + '.\n\n' +
     'Quedan congelados hasta ' + mmAaaa(congeladoHasta()) + ' y la fecha de inicio es ' +
     Utilities.formatDate(fechaInicio(), zona(), 'dd/MM/yyyy') + '. El Historial de costos no cambió.');
+}
+
+/**
+ * Menú: borra Ventas ML y Ventas Woo (y sus copias "(anterior ...)"), y deja todo listo para volver a cargar
+ * las ventas de Mercado Libre y WooCommerce desde la fecha que elijas. Opcionalmente también Ventas directas.
+ * No toca el Historial de costos ni la conexión con la planilla de costos.
+ * Las hojas antiguas se borran de a 10 por vez (borrar muchas de una vez hace que Google tarde demasiado):
+ * si quedan, se vuelve a usar la misma opción y sigue sin preguntar de nuevo.
+ */
+function empezarDeCero() {
+  const ui = SpreadsheetApp.getUi();
+  const p = props();
+  const ss = SpreadsheetApp.getActive();
+  let pendiente = p.getProperty('REINICIO_PENDIENTE'); // '' (no) | 'ml-woo' | 'todo'
+  let fecha = null;
+  if (!pendiente) {
+    const txt = pedir('Empezar de cero',
+      'Se borran las hojas Ventas ML y Ventas Woo (y todas sus copias "(anterior ...)") y se vuelven a cargar ' +
+      'las ventas de Mercado Libre y WooCommerce desde la fecha que elijas.\n\n' +
+      'No se tocan el Historial de costos ni la conexión con la planilla de costos.\n\n' +
+      'Desde qué fecha cargar ventas (dd/mm/aaaa):', '01/12/2026');
+    if (txt === null) return;
+    const m = String(txt).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) { ui.alert('Formato no válido. Usa dd/mm/aaaa, por ejemplo 01/12/2026.'); return; }
+    fecha = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 0, 0, 0);
+    const dir = pedir('Empezar de cero', '¿También borrar Ventas directas? Esa hoja la llenas a mano: lo que borres ' +
+      'no se puede volver a cargar. Escribe si o no:', 'no');
+    if (dir === null) return;
+    const conDirectas = /^s/i.test(String(dir).trim());
+    const conf = ui.prompt('Confirmar',
+      'Se borrarán Ventas ML, Ventas Woo' + (conDirectas ? ', Ventas directas' : '') + ' y sus copias "(anterior ...)".\n' +
+      'Lo que escribiste a mano en ellas (Situación, Notas, costos de envío, etc.) se pierde.\n' +
+      'Después se cargan las ventas desde el ' + m[1] + '/' + m[2] + '/' + m[3] + ' con "Sincronizar todo".\n\n' +
+      'Escribe BORRAR para confirmar:', ui.ButtonSet.OK_CANCEL);
+    if (conf.getSelectedButton() !== ui.Button.OK || conf.getResponseText().trim().toUpperCase() !== 'BORRAR') {
+      ui.alert('No se borró nada.');
+      return;
+    }
+    pendiente = conDirectas ? 'todo' : 'ml-woo';
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
+  let quedan = 0;
+  try {
+    const hojas = [ESQ[PLAT_ML].hoja, ESQ[PLAT_WC].hoja].concat(pendiente === 'todo' ? [HOJA_DIRECTAS] : []);
+    if (fecha) {
+      // 1) fecha de inicio y sincronización desde cero
+      p.setProperty('FECHA_INICIO', fecha.toISOString());
+      ['ML_ULTIMA', 'WC_ULTIMA', 'WC_CURSOR', 'FORZAR_DESDE'].forEach(k => p.deleteProperty(k));
+      guardarCongelado_('');
+      // 2) hojas nuevas y vacías en lugar de las actuales
+      hojas.forEach(n => { const h = ss.getSheetByName(n); if (h && ss.getSheets().length > 1) ss.deleteSheet(h); });
+      SpreadsheetApp.flush();
+      [[PLAT_ML, 'ML_ULTIMA'], [PLAT_WC, 'WC_ULTIMA']].forEach(([plat, prop], idx) => asegurarHojaVentas_(ss, plat, prop, idx));
+      if (pendiente === 'todo') crearHojaDirectas(ss);
+      hojas.forEach(n => p.setProperty('MIGRACION ' + n, 'lista')); // nada que recuperar de las copias
+      p.setProperty('REINICIO_PENDIENTE', pendiente);
+      SpreadsheetApp.flush();
+    }
+    // 3) copias "(anterior ...)" de esas hojas: de a 10 por vez
+    const copias = ss.getSheets().filter(h => hojas.some(n => h.getName() !== n && h.getName().indexOf(n + ' (') === 0));
+    copias.slice(0, 10).forEach(h => { if (ss.getSheets().length > 1) ss.deleteSheet(h); });
+    SpreadsheetApp.flush();
+    quedan = Math.max(0, copias.length - 10);
+    if (!quedan) {
+      p.deleteProperty('REINICIO_PENDIENTE');
+      asegurarHojas();
+      construirResumen();
+    }
+  } catch (e) {
+    if (esTiempoAgotado_(e)) {
+      ui.alert('Google tardó demasiado en responder. Vuelve a usar "Empezar de cero desde una fecha": sigue donde quedó ' +
+        '(no vuelve a preguntar).');
+      return;
+    }
+    throw e;
+  } finally {
+    lock.releaseLock();
+  }
+  ui.alert(quedan
+    ? 'Se borraron 10 hojas antiguas y quedan ' + quedan + '. Vuelve a usar "Empezar de cero desde una fecha" para seguir ' +
+      '(no vuelve a preguntar).'
+    : 'Listo: las hojas quedaron vacías y la fecha de inicio es ' + Utilities.formatDate(fechaInicio(), zona(), 'dd/MM/yyyy') +
+      '.\n\nAhora usa "Sincronizar todo". Puede que tengas que usarlo varias veces hasta que diga "Sincronización completa" ' +
+      '(cada vez carga lo que alcanza en unos minutos). La sincronización automática también va avanzando sola.');
 }
 
 /** Quita de Ventas directas las ventas con fecha hasta el mes `clave` (las filas sin fecha se mantienen). */
