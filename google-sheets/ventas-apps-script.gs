@@ -235,7 +235,9 @@ const TEMA = {
 const SIN_NOMBRE = '—'; // cuando aún no se consigue el nombre del cliente
 const MOTIVO_MANUAL = 'Marcada a mano en Situación';
 const UMBRAL_ENVIO_GRATIS = 19990; // bajo este monto, ML bonifica el envío Flex completo
-const VERSION_COBRO = 10;           // si cambia la forma de calcular, las ventas recientes se recalculan
+const VERSION_COBRO = 10;
+const VERSION_TEMA = '5.1';         // colores, reglas y listas de las hojas: se aplican una vez por versión
+const HORAS_COSTOS = 3;             // la sincronización automática trae la planilla de costos cada 3 horas           // si cambia la forma de calcular, las ventas recientes se recalculan
 
 // ---------------- Columnas de cada hoja ----------------
 // [campo, título, formato, extra]   formato: fecha|mes|texto|dinero|entero   extra: formula|oculto
@@ -319,6 +321,7 @@ function onOpen() {
       .addItem('Empezar de cero desde una fecha', 'empezarDeCero'))
     .addSeparator()
     .addItem('Actualizar hojas a esta versión', 'actualizarHojas')
+    .addItem('Diagnóstico (si algo falla o se agota)', 'diagnostico')
     .addToUi();
   // Al abrir solo se arma el menú: Google corta lo que corre al abrir a los 30 segundos y sin mostrar
   // errores, así que la actualización de las hojas se hace desde el menú (o en la sincronización).
@@ -347,6 +350,58 @@ function hojasPorActualizar_() {
 /** true si el error es porque Google tardó demasiado (la operación se puede volver a intentar). */
 function esTiempoAgotado_(e) {
   return /tiempo de espera|timed out|time.?out|tard[óo] demasiado/i.test(String(e && e.message || e));
+}
+
+/**
+ * Menú: muestra qué tan pesada está la planilla, qué documento es cada ID y cuánto tarda cada cosa.
+ * Sirve para saber por qué Google se agota ("Se ha agotado el tiempo de espera del servicio Hojas de cálculo").
+ */
+function diagnostico() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActive();
+  const p = props();
+  const L = [];
+  const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  L.push('DOCUMENTOS (compara con el ID que aparece en el error)');
+  L.push('  Esta planilla de ventas:  ' + ss.getId());
+  L.push('  Planilla de costos:       ' + (p.getProperty('COSTOS_ID') || '(no conectada)'));
+  L.push('');
+  L.push('ÚLTIMO CORTE POR TIEMPO:  ' + (p.getProperty('ULTIMO_CORTE') || 'ninguno registrado'));
+  L.push('');
+  L.push('HOJAS (filas × columnas = celdas · filas con datos · reglas de formato condicional)');
+  let total = 0;
+  ss.getSheets().forEach(h => {
+    const celdas = h.getMaxRows() * h.getMaxColumns();
+    total += celdas;
+    let reglas = 0;
+    try { reglas = h.getConditionalFormatRules().length; } catch (e) { reglas = '?'; }
+    L.push('  ' + h.getName() + ': ' + miles(h.getMaxRows()) + ' × ' + h.getMaxColumns() + ' = ' + miles(celdas) +
+      ' · ' + miles(h.getLastRow()) + ' con datos · ' + reglas + ' reglas');
+  });
+  L.push('  TOTAL: ' + miles(total) + ' celdas (Google permite 10.000.000; sobre ~2.000.000 todo se pone lento)');
+  L.push('');
+  L.push('TIEMPOS');
+  const medir = (nombre, fn) => {
+    const a = Date.now();
+    try { fn(); L.push('  ' + nombre + ': ' + (Date.now() - a) + ' ms'); }
+    catch (e) { L.push('  ' + nombre + ': FALLÓ a los ' + (Date.now() - a) + ' ms → ' + String(e.message || e).slice(0, 160)); }
+  };
+  medir('Leer Ventas ML', () => leerRegistros(PLAT_ML));
+  medir('Leer Ventas Woo', () => leerRegistros(PLAT_WC));
+  medir('Leer el Historial de costos', () => leerHistorial());
+  medir('Escribir y guardar una celda', () => {
+    const r = ss.getSheetByName(HOJA_RESUMEN) || ss.getSheets()[0];
+    r.getRange(1, 12).setValue('diagnóstico');
+    SpreadsheetApp.flush();
+    r.getRange(1, 12).clearContent();
+    SpreadsheetApp.flush();
+  });
+  if (p.getProperty('COSTOS_ID')) medir('Abrir la planilla de costos', () => SpreadsheetApp.openById(p.getProperty('COSTOS_ID')).getSheets().length);
+  L.push('');
+  L.push('Normal: cada tiempo bajo 2.000 ms. Si "Escribir y guardar" tarda mucho, la planilla de ventas está pesada');
+  L.push('(muchas celdas, fórmulas o reglas: revisa las hojas más grandes). Si lo lento es abrir la de costos, es esa planilla.');
+  const html = '<pre style="font:12px/1.5 monospace;white-space:pre-wrap">' + escaparHtml_(L.join('\n')) + '</pre>';
+  ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(760).setHeight(560), 'Diagnóstico');
 }
 
 function avisarActualizacion_() {
@@ -471,6 +526,7 @@ function sincronizarPlataformas(plats) {
   const hacerML = plats.indexOf(PLAT_ML) >= 0, hacerWC = plats.indexOf(PLAT_WC) >= 0;
   let pendiente = false;
   try {
+    paso_('revisar las hojas');
     if (hojasPorActualizar_().length) {
       // Actualizar las hojas ya es bastante trabajo para una ejecución: los pedidos se sincronizan en la próxima.
       asegurarHojas();
@@ -479,9 +535,11 @@ function sincronizarPlataformas(plats) {
       return;
     }
     asegurarHojas();
+    paso_('leer las hojas de ventas');
     const ctx = crearContexto([].concat(hacerML ? leerRegistros(PLAT_ML) : [], hacerWC ? leerRegistros(PLAT_WC) : []));
     ctx.limiteML = hacerWC ? TIEMPO_ML_MS : TIEMPO_MAX_MS - 60 * 1000;
 
+    paso_('leer Mercado Libre');
     if (hacerML) {
       let mlListo = false, cobrosListo = false;
       try { mlListo = mlSincronizar(ctx, t0); } catch (e) { errores.push('Mercado Libre: ' + e.message); }
@@ -491,6 +549,7 @@ function sincronizarPlataformas(plats) {
       try { mlCompletarNombres(ctx, t0); } catch (e) { errores.push('Nombres ML: ' + e.message); }
       try { mlCompletarAnulaciones(ctx, t0); } catch (e) { errores.push('Anulaciones ML: ' + e.message); }
     }
+    paso_('leer WooCommerce');
     if (hacerWC) {
       try { if (!wcSincronizar(ctx, t0)) pendiente = true; } catch (e) { errores.push('WooCommerce: ' + e.message); }
     }
@@ -499,15 +558,21 @@ function sincronizarPlataformas(plats) {
     }
 
     const todos = Array.from(ctx.regs.values());
+    paso_('agregar productos nuevos al Historial de costos');
     agregarSkusNuevos(todos);
-    try { traerCostosDePlanilla_(); } catch (e) { errores.push('Planilla de costos: ' + e.message); }
+    if (costosToca_()) {
+      paso_('traer la planilla de costos');
+      try { traerCostosDePlanilla_(); } catch (e) { errores.push('Planilla de costos: ' + e.message); }
+    }
+    paso_('ordenar el Historial de costos');
     ordenarHistorial();
-    plats.forEach(p => reconstruir(p, todos.filter(r => r.plat === p), ctx.orig));
+    plats.forEach(p => { paso_('escribir la hoja ' + ESQ[p].hoja); reconstruir(p, todos.filter(r => r.plat === p), ctx.orig); });
     guardarPendientes(ctx); // recién ahora: las hojas ya están escritas
 
     const marca = Utilities.formatDate(new Date(), zona(), 'dd/MM/yyyy HH:mm') + (errores.length ? ' (con errores)' : '');
     if (hacerML) props().setProperty('ULTIMA_SYNC_ML', marca);
     if (hacerWC) props().setProperty('ULTIMA_SYNC_WC', marca);
+    paso_('armar el Resumen');
     construirResumen();
 
     const nombre = hacerML && hacerWC ? 'Sincronización' : (hacerML ? 'Mercado Libre' : 'WooCommerce');
@@ -515,9 +580,40 @@ function sincronizarPlataformas(plats) {
       ? nombre + ': quedaron ventas por cargar. Vuelve a usar el mismo botón (o espera la automática) hasta que diga "completa".'
       : nombre + ' completa.';
     aviso(errores.length ? 'Errores:\n' + errores.join('\n') + '\n' + estado : estado);
+  } catch (e) {
+    if (!esTiempoAgotado_(e)) throw e;
+    // Google tardó demasiado: no se guardó hasta dónde se leyó, así que la próxima vez se vuelve a leer lo mismo
+    registrarCorte_(e);
+    aviso('Google tardó demasiado en responder mientras se iba a ' + PASO_ + '. No se perdió nada: se reintenta en la ' +
+      'próxima sincronización. Si se repite, usa Ventas → Diagnóstico.');
   } finally {
     lock.releaseLock();
   }
+}
+
+let PASO_ = 'empezar';
+/** Anota qué está haciendo la sincronización (para decir dónde se cortó, si Google tarda demasiado). */
+function paso_(t) { PASO_ = t; }
+
+/** Guarda cuándo y dónde se cortó la última vez (lo muestra el Diagnóstico). */
+function registrarCorte_(e) {
+  const txt = Utilities.formatDate(new Date(), zona(), 'dd/MM/yyyy HH:mm') + ' · al ' + PASO_ + ' · ' +
+    String(e && e.message || e).slice(0, 300);
+  props().setProperty('ULTIMO_CORTE', txt);
+  console.error('Corte: ' + txt);
+}
+
+/**
+ * ¿Toca traer la planilla de costos en esta sincronización? Abrir otra planilla es de lo que más tarda,
+ * así que la automática la trae cada HORAS_COSTOS horas (y si falló, espera una hora antes de reintentar).
+ * "Traer costos de la planilla de costos" (menú) la trae siempre.
+ */
+function costosToca_() {
+  const p = props();
+  if (!p.getProperty('COSTOS_ID')) return false;
+  const ultima = Number(p.getProperty('COSTOS_TS') || 0), intento = Number(p.getProperty('COSTOS_INTENTO_TS') || 0);
+  if (Date.now() - intento < 3600e3) return false;
+  return Date.now() - ultima >= HORAS_COSTOS * 3600e3;
 }
 
 /** Guarda hasta dónde se sincronizó (se llama después de escribir las hojas). */
@@ -1932,13 +2028,14 @@ function pintarHistorial() {
 
   // Divisiones: líneas suaves entre columnas, marcadas entre grupos y entre plataformas
   const BS = SpreadsheetApp.BorderStyle;
-  const max = sh.getMaxRows();
+  const max = Math.min(sh.getMaxRows(), n + 101); // las filas usadas y un margen (no toda la hoja)
   sh.getRange(1, 1, max, HIST_COLS).setBorder(false, false, false, false, false, false);
   sh.getRange(1, 1, n + 1, HIST_COLS).setBorder(null, null, true, null, true, null, HIST_COLOR.bordeSuave, BS.SOLID);
   [HC.COSTO, HC.ORIGEN].forEach(c => sh.getRange(1, c, n + 1, 1).setBorder(null, true, null, null, null, null, HIST_COLOR.borde, BS.SOLID_MEDIUM));
   sh.getRange(1, HIST_COLS, n + 1, 1).setBorder(null, null, null, true, null, null, HIST_COLOR.borde, BS.SOLID_MEDIUM);
   sh.getRange(1, 1, 1, HIST_COLS).setBorder(null, null, true, null, null, null, HIST_COLOR.borde, BS.SOLID_MEDIUM);
   cortes.forEach(r => sh.getRange(r, 1, 1, HIST_COLS).setBorder(true, null, null, null, null, null, '#3c4043', BS.SOLID_MEDIUM));
+  props().setProperty('HIST_PINTADO', Utilities.formatDate(new Date(), zona(), 'yyyy-MM-dd'));
 }
 
 /** Si escribes un costo directo en el Historial, queda como "Escrito a mano" con la fecha de hoy. */
@@ -1972,6 +2069,12 @@ function ordenarHistorial() {
       ((esFecha(a[4]) ? a[4].getTime() : 0) - (esFecha(b[4]) ? b[4].getTime() : 0));
   });
   if (!filas.length) return;
+  const igual = filas.length === n && JSON.stringify(filas) === JSON.stringify(sh.getRange(2, 1, n, HIST_COLS).getValues());
+  if (igual) {
+    // ya está ordenado: solo se repinta una vez al día (el Estado "Vigente" / "Desde" depende de la fecha)
+    if (props().getProperty('HIST_PINTADO') !== Utilities.formatDate(new Date(), zona(), 'yyyy-MM-dd')) pintarHistorial();
+    return;
+  }
   // primero se escribe encima y después se limpia lo que sobra (nunca se deja el Historial vacío)
   sh.getRange(2, 2, filas.length, 1).setNumberFormat('@');
   sh.getRange(2, 1, filas.length, HIST_COLS).setValues(filas.map(f => [f[0], String(f[1])].concat(f.slice(2))));
@@ -2419,6 +2522,7 @@ function asegurarHojas() {
   // vez se sigue donde quedó (los datos siguen en la hoja "(anterior ...)" hasta que la nueva quedó lista).
   [[PLAT_ML, 'ML_ULTIMA'], [PLAT_WC, 'WC_ULTIMA']].forEach(([plat, prop], idx) => asegurarHojaVentas_(ss, plat, prop, idx));
   if (!ss.getSheetByName(HOJA_COSTOS)) {
+    props().deleteProperty('TEMA_VERSION');
     const sh = ss.insertSheet(HOJA_COSTOS);
     sh.getRange(1, 1, 1, HIST_COLS).setValues([HIST_ENCABEZADOS]).setFontWeight('bold');
     sh.setFrozenRows(1);
@@ -2446,7 +2550,13 @@ function asegurarHojas() {
   SpreadsheetApp.flush();
   quitarDirectasDelHistorial_();
   borrarCopiasVacias_();
-  aplicarTema(ss);
+  // colores, reglas y listas: solo cuando cambia la versión o se crea una hoja (hacerlo en cada
+  // sincronización recorre todas las filas y hace que Google tarde más)
+  if (props().getProperty('TEMA_VERSION') !== VERSION_TEMA) {
+    paso_('aplicar colores y formatos');
+    aplicarTema(ss);
+    props().setProperty('TEMA_VERSION', VERSION_TEMA);
+  }
 }
 
 /**
@@ -2487,6 +2597,7 @@ function asegurarHojaVentas_(ss, plat, prop, idx) {
     }
   }
   p.setProperty(clave, 'pendiente');
+  p.deleteProperty('TEMA_VERSION'); // hoja nueva: se le aplican los colores al final
   const sh = ss.insertSheet(esq.hoja, Math.min(idx + 1, ss.getSheets().length));
   asegurarColumnas_(sh, esq.n); // una hoja nueva trae 26 columnas (A a Z)
   sh.getRange(1, 1, 1, esq.n).setValues([esq.campos.map(c => c.t)])
@@ -3232,6 +3343,7 @@ function directasTieneFormatoActual(sh) {
 
 function crearHojaDirectas(ss, posicion) {
   const sh = ss.insertSheet(HOJA_DIRECTAS, posicion !== undefined ? posicion : Math.min(3, ss.getSheets().length));
+  props().deleteProperty('TEMA_VERSION');
   asegurarColumnas_(sh, DIR_NCOLS);
   sh.getRange(1, 1, 1, DIR_NCOLS).setValues([DIR_ENCABEZADOS]);
   sh.setFrozenRows(1);
@@ -3529,6 +3641,7 @@ function traerCostos() {
 function traerCostosDePlanilla_() {
   const id = props().getProperty('COSTOS_ID');
   if (!id) return { ok: false, motivo: 'Primero usa "Conectar planilla de costos".' };
+  props().setProperty('COSTOS_INTENTO_TS', String(Date.now()));
   const ext = SpreadsheetApp.openById(id);
   const fuente = {};
   const pmp = leerPmpExterno_(ext, fuente);
@@ -3601,7 +3714,9 @@ function traerCostosDePlanilla_() {
   }
   guardarMapaGrande_('COSTOS_SYNC', pmp);
   props().setProperty('ULTIMA_SYNC_COSTOS', Utilities.formatDate(new Date(), zona(), 'dd/MM/yyyy HH:mm'));
-  pintarHistorial();
+  props().setProperty('COSTOS_TS', String(Date.now()));
+  props().deleteProperty('COSTOS_INTENTO_TS');
+  if (cambiado || nuevas.length) pintarHistorial();
   return res;
 }
 
