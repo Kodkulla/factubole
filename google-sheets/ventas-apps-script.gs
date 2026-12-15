@@ -52,8 +52,13 @@
  *  COMISIONES WOOCOMMERCE: Mercado Pago = comisión real de cada pago;
  *  Flow = % promedio (3% por defecto); Transferencia directa = 0%.
  *
+ *  ENVÍOS WOOCOMMERCE: "Envío cobrado" = lo que pagó el cliente por el envío (sale
+ *  solo del pedido, con IVA; va en el primer producto del pedido). "Envío (costo)" =
+ *  lo que te cuesta a ti despacharlo (lo escribes tú, ej. lo que cobra BlueX).
+ *
  *  SIGNOS (todo se guarda en positivo; el script resta o suma):
  *  Ganancia = Venta − Comisión − Cargos envío + Bonificaciones − Costo total
+ *  En Woo: Ganancia = Venta + Envío cobrado − Comisión − Envío (costo) − Costo total
  *  En ML, Cargos y Bonificaciones salen del cobro real de la venta (lo que
  *  recibes en Mercado Pago). En Flex se suma tu costo de despacho (2.800 por
  *  defecto) y la "Bonificación por envío" que ML paga aparte (valor del envío
@@ -194,7 +199,7 @@ const CAMPOS_MANUALES = {
   'Mercado Libre': ['situacion', 'notas', 'perdida', 'doc', 'folio', 'boletaAnulada', 'cargoEnvio', 'bonif', 'bonifOrigen'],
   'WooCommerce': ['situacion', 'notas', 'perdida', 'doc', 'folio', 'boletaAnulada', 'cargoEnvio']
 };
-const CAMPOS_DINERO_EDITABLES = ['cant', 'precio', 'venta', 'comision', 'cargoEnvio', 'bonif', 'perdida'];
+const CAMPOS_DINERO_EDITABLES = ['cant', 'precio', 'venta', 'comision', 'envioCobrado', 'cargoEnvio', 'bonif', 'perdida'];
 
 const TIPOS_DTE = {
   '33': 'Factura', '34': 'Factura exenta', '39': 'Boleta', '41': 'Boleta exenta',
@@ -203,7 +208,7 @@ const TIPOS_DTE = {
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO',
   'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 const ORDEN_TIPO = { VENTA: 0, ANULADA: 1 };
-const CAMPOS_NUM = ['cant', 'precio', 'venta', 'comision', 'cargoEnvio', 'bonif', 'perdida'];
+const CAMPOS_NUM = ['cant', 'precio', 'venta', 'comision', 'envioCobrado', 'cargoEnvio', 'bonif', 'perdida'];
 
 const FORMATO_DINERO = '"$"#,##0;[Red]-"$"#,##0';
 // Temática verde. Filas alternadas blanco / gris claro para leer más fácil.
@@ -250,7 +255,7 @@ ESQ[PLAT_WC] = crearEsquema('Ventas Woo', [
   ['fecha', 'Fecha', 'fecha'], ['producto', 'Producto'], ['cliente', 'Cliente'], ['pedido', 'N° pedido', 'texto'],
   ['llave', 'SKU / ID', 'texto'], ['cant', 'Cantidad', 'entero'], ['precio', 'Precio unit.', 'dinero'],
   ['venta', 'Venta', 'dinero'], ['medio', 'Medio de pago'], ['comision', 'Comisión pasarela', 'dinero'],
-  ['cargoEnvio', 'Envío (costo)', 'dinero'],
+  ['envioCobrado', 'Envío cobrado', 'dinero'], ['cargoEnvio', 'Envío (costo)', 'dinero'],
   ['costoU', 'Costo unit.', 'dinero'], ['costoT', 'Costo total', 'dinero', 'formula'],
   ['ganancia', 'Ganancia', 'dinero', 'formula'], ['modo', 'Método envío'], ['estado', 'Estado'],
   ['doc', 'Documento'], ['folio', 'Folio', 'texto'], ['boletaAnulada', 'Boleta/Factura anulada', 'texto'],
@@ -1325,6 +1330,8 @@ function wcProcesarOrden(o, ctx, tasas) {
   };
   const parcial = st !== 'refunded' && (o.refunds || []).length > 0;
   const pago = wcComisionPedido(o, tasas);
+  // Envío que pagó el cliente (con IVA). Va en el primer producto del pedido, como la comisión del envío.
+  const envioCliente = Math.round(Math.abs(Number(o.shipping_total) || 0) + Math.abs(Number(o.shipping_tax) || 0));
   const totalLineas = items.reduce((s, li) => s + Math.abs(Number(li.total) || 0) + Math.abs(Number(li.total_tax) || 0), 0);
   let repartido = 0;
 
@@ -1351,6 +1358,7 @@ function wcProcesarOrden(o, ctx, tasas) {
       : Math.round(pago.comision * (totalLineas ? venta / totalLineas : (i === 0 ? 1 : 0)));
     repartido += parte;
     r.comision = Math.max(0, parte);
+    r.envioCobrado = i === 0 ? envioCliente : 0;
     r.medio = pago.medio;
     r.modo = modo;
     r.estado = parcial ? 'Reembolso parcial' : (estados[st] || st);
@@ -2141,7 +2149,8 @@ function calcularFila(r) {
   if (r.tipo && r.tipo !== 'VENTA') return { costoT: 0, ganancia: perdida ? -perdida : 0 };
   const tieneCosto = r.costoU !== '' && r.costoU !== null && r.costoU !== undefined && !isNaN(Number(r.costoU));
   const costoT = tieneCosto ? num(r.cant) * Number(r.costoU) : '';
-  const ganancia = num(r.venta) - num(r.comision) - num(r.cargoEnvio) + num(r.bonif) - num(costoT) - perdida;
+  // envioCobrado: lo que pagó el cliente por el envío (Woo; en ML ya viene dentro de Bonificaciones/Cargos)
+  const ganancia = num(r.venta) + num(r.envioCobrado) - num(r.comision) - num(r.cargoEnvio) + num(r.bonif) - num(costoT) - perdida;
   return { costoT: costoT, ganancia: Math.round(ganancia) };
 }
 
@@ -2211,7 +2220,7 @@ function construirResumen() {
   [PLAT_ML, PLAT_WC].forEach(p => leerRegistros(p).forEach(r => {
     if (!esFecha(r.fecha) || /-(DEV|CAN|REF)$/.test(r.id)) return;
     r.tipo = tipoAnulacion(r) || 'VENTA';
-    acum(r.fecha, p, r.tipo, num(r.venta), calcularFila(r).ganancia, num(r.perdida));
+    acum(r.fecha, p, r.tipo, num(r.venta) + num(r.envioCobrado), calcularFila(r).ganancia, num(r.perdida));
   }));
   directasFilas().forEach(d => acum(d.fecha, 'Ventas directas', d.tipo, d.venta, d.ganancia, d.perdida));
 
@@ -2290,6 +2299,7 @@ function asegurarHojas() {
 
   if (!ss.getSheetByName(HOJA_RESUMEN)) ss.insertSheet(HOJA_RESUMEN, 0);
   const migrados = {};
+  let releerWoo = false;
 
   [[PLAT_ML, 'ML_ULTIMA'], [PLAT_WC, 'WC_ULTIMA']].forEach(([plat, prop], idx) => {
     const esq = ESQ[plat];
@@ -2302,6 +2312,8 @@ function asegurarHojas() {
       const enc = existente.getRange(1, 1, 1, Math.max(existente.getLastColumn(), 1)).getValues()[0].map(String);
       if (enc.slice(0, esq.n).join('|') === esq.campos.map(c => c.t).join('|')) return;
       migrados[plat] = leerHojaAntigua(existente, plat);
+      // la hoja de Woo sin "Envío cobrado": se vuelven a leer los pedidos para completarlo (lo escrito a mano se mantiene)
+      if (plat === PLAT_WC && enc.indexOf('Envío cobrado') < 0) releerWoo = true;
       existente.setName(esq.hoja + ' (anterior ' +
         Utilities.formatDate(new Date(), zona(), 'dd-MM HH:mm') + ')');
     }
@@ -2319,7 +2331,7 @@ function asegurarHojas() {
     sh.hideColumns(primerOculto + 1, esq.n - primerOculto);
     // hoja nueva y vacía: se vuelve a cargar desde la fecha de inicio. Si viene de una versión anterior,
     // sus ventas pasan tal cual a la hoja nueva y la sincronización sigue desde donde iba.
-    if (!migrados[plat] || !migrados[plat].length) {
+    if (!migrados[plat] || !migrados[plat].length || (plat === PLAT_WC && releerWoo)) {
       p.deleteProperty(prop);
       if (plat === PLAT_WC) p.deleteProperty('WC_CURSOR');
     }
