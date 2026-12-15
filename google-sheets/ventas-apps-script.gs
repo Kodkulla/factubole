@@ -53,12 +53,17 @@
  *  Flow = % promedio (3% por defecto); Transferencia directa = 0%.
  *
  *  ENVÍOS WOOCOMMERCE: "Envío cobrado" = lo que pagó el cliente por el envío (sale
- *  solo del pedido, con IVA; va en el primer producto del pedido). "Envío (costo)" =
- *  lo que te cuesta a ti despacharlo (lo escribes tú, ej. lo que cobra BlueX).
+ *  solo del pedido, con IVA; va en el primer producto del pedido). Es solo para saberlo:
+ *  ese dinero se le paga al courier, así que no es ganancia.
+ *  "Envío (costo)" = lo que te costó despacharlo, solo si fue distinto (lo escribes tú,
+ *  ej. cuando por un atraso lo mandaste por otro courier más rápido). Si lo escribes,
+ *  la diferencia con el Envío cobrado se resta (o se suma, si salió más barato).
+ *  Si lo dejas vacío, el envío no afecta la ganancia.
  *
  *  SIGNOS (todo se guarda en positivo; el script resta o suma):
  *  Ganancia = Venta − Comisión − Cargos envío + Bonificaciones − Costo total
- *  En Woo: Ganancia = Venta + Envío cobrado − Comisión − Envío (costo) − Costo total
+ *  En Woo: Ganancia = Venta − Comisión − Costo total − (Envío (costo) − Envío cobrado)
+ *  (lo último solo si escribiste un Envío (costo); vacío = el envío no cuenta)
  *  En ML, Cargos y Bonificaciones salen del cobro real de la venta (lo que
  *  recibes en Mercado Pago). En Flex se suma tu costo de despacho (2.800 por
  *  defecto) y la "Bonificación por envío" que ML paga aparte (valor del envío
@@ -372,7 +377,11 @@ function alEditarVentas(e, hoja, esq) {
     recalcularCostos();
   } else if (tocaDinero) {
     if ('bonifOrigen' in esq.col && (toca('bonif') || toca('cargoEnvio'))) marcarEnvioManual(esq, hoja, e.range);
-    recalcularFilas(esq, hoja, e.range.getRow(), e.range.getNumRows());
+    if (plat === PLAT_WC && toca('cargoEnvio') && moverEnvioCostoWoo(esq, hoja, e.range)) {
+      recalcularFilas(esq, hoja, 2, hoja.getLastRow() - 1); // se movió a otra fila del mismo pedido
+    } else {
+      recalcularFilas(esq, hoja, e.range.getRow(), e.range.getNumRows());
+    }
   } else {
     return;
   }
@@ -475,6 +484,32 @@ function propagarDocumento(esq, sh, rango) {
     cambio = true;
   });
   return cambio;
+}
+
+/**
+ * Woo: el Envío cobrado está en la fila de un solo producto del pedido. Si escribes el Envío (costo) en la
+ * fila de otro producto del mismo pedido, se mueve a esa fila (así la diferencia se calcula contra lo
+ * que pagó el cliente). Devuelve true si movió algo.
+ */
+function moverEnvioCostoWoo(esq, sh, rango) {
+  const c = esq.col;
+  const ultima = sh.getLastRow();
+  if (ultima < 2) return false;
+  const vals = sh.getRange(2, 1, ultima - 1, esq.n).getValues();
+  const desde = Math.max(rango.getRow(), 2) - 2, hasta = rango.getLastRow() - 2;
+  let movio = false;
+  for (let i = desde; i <= hasta && i < vals.length; i++) {
+    const f = vals[i];
+    if (!f[c.id] || f[c.cargoEnvio] === '' || num(f[c.envioCobrado]) > 0) continue;
+    const j = vals.findIndex(g => g[c.id] && String(g[c.pedido]) === String(f[c.pedido]) && num(g[c.envioCobrado]) > 0);
+    if (j < 0) continue; // pedido sin envío cobrado (envío gratis o retiro): el costo queda donde lo escribiste
+    sh.getRange(j + 2, c.cargoEnvio + 1).setValue(f[c.cargoEnvio]);
+    sh.getRange(i + 2, c.cargoEnvio + 1).setValue('');
+    vals[j][c.cargoEnvio] = f[c.cargoEnvio];
+    vals[i][c.cargoEnvio] = '';
+    movio = true;
+  }
+  return movio;
 }
 
 /** Si escribes Cargos o Bonificaciones a mano, Origen pasa a "Manual" y el script no los vuelve a cambiar.
@@ -2149,9 +2184,23 @@ function calcularFila(r) {
   if (r.tipo && r.tipo !== 'VENTA') return { costoT: 0, ganancia: perdida ? -perdida : 0 };
   const tieneCosto = r.costoU !== '' && r.costoU !== null && r.costoU !== undefined && !isNaN(Number(r.costoU));
   const costoT = tieneCosto ? num(r.cant) * Number(r.costoU) : '';
-  // envioCobrado: lo que pagó el cliente por el envío (Woo; en ML ya viene dentro de Bonificaciones/Cargos)
-  const ganancia = num(r.venta) + num(r.envioCobrado) - num(r.comision) - num(r.cargoEnvio) + num(r.bonif) - num(costoT) - perdida;
+  const ganancia = num(r.venta) - num(r.comision) - envioQueCuesta(r) + num(r.bonif) - num(costoT) - perdida;
   return { costoT: costoT, ganancia: Math.round(ganancia) };
+}
+
+/**
+ * Lo que el envío le resta a la ganancia de una venta.
+ * - Mercado Libre: los Cargos envío (salen del cobro real; las bonificaciones se suman aparte).
+ * - WooCommerce: lo que paga el cliente por el envío se le paga al courier, así que no es ganancia.
+ *   Solo cuenta la diferencia cuando escribes el Envío (costo): si te salió más caro que lo que pagó
+ *   el cliente (ej. otro courier más rápido) resta la diferencia; si salió más barato, suma.
+ *   Con Envío (costo) vacío, el envío no afecta la ganancia.
+ */
+function envioQueCuesta(r) {
+  const esWoo = r.plat === PLAT_WC || Object.prototype.hasOwnProperty.call(r, 'envioCobrado');
+  if (!esWoo) return num(r.cargoEnvio);
+  if (r.cargoEnvio === '' || r.cargoEnvio === null || r.cargoEnvio === undefined) return 0;
+  return num(r.cargoEnvio) - num(r.envioCobrado);
 }
 
 /** Recalcula Costo total y Ganancia de algunas filas (cuando editas montos a mano). */
@@ -2220,7 +2269,7 @@ function construirResumen() {
   [PLAT_ML, PLAT_WC].forEach(p => leerRegistros(p).forEach(r => {
     if (!esFecha(r.fecha) || /-(DEV|CAN|REF)$/.test(r.id)) return;
     r.tipo = tipoAnulacion(r) || 'VENTA';
-    acum(r.fecha, p, r.tipo, num(r.venta) + num(r.envioCobrado), calcularFila(r).ganancia, num(r.perdida));
+    acum(r.fecha, p, r.tipo, num(r.venta), calcularFila(r).ganancia, num(r.perdida));
   }));
   directasFilas().forEach(d => acum(d.fecha, 'Ventas directas', d.tipo, d.venta, d.ganancia, d.perdida));
 
