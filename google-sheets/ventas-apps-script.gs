@@ -1,142 +1,82 @@
 /**
  * ==================================================================
- *  VENTAS: MERCADO LIBRE + WOOCOMMERCE  →  GOOGLE SHEETS   (v5)
+ *  VENTAS: MERCADO LIBRE + WOOCOMMERCE  →  GOOGLE SHEETS   (v6)
  * ==================================================================
- *  INSTALACIÓN / ACTUALIZACIÓN
- *  1. En tu planilla: Extensiones → Apps Script. Borra lo que haya,
- *     pega este código completo y guarda (ícono de disquete).
- *  2. Zona horaria Santiago en Apps Script (⚙️ Configuración del
- *     proyecto) y en la planilla (Archivo → Configuración).
- *  3. Recarga la planilla y usa el menú "Ventas". La primera vez Google pide
- *     permiso de nuevo (la v5 crea copias en tu Drive al descargar meses).
+ *  La v6 es para una PLANILLA NUEVA y es mucho más liviana que la v5:
+ *  - Los colores son reglas de cada hoja (se crean una sola vez): sincronizar solo escribe valores.
+ *  - Solo se escribe lo que cambió: un pedido nuevo agrega sus filas, no se reescribe la hoja entera.
+ *  - Si Google tarda demasiado, la sincronización se corta sin perder nada y sigue en la próxima.
  *
- *  AL PASAR DE LA v4 A LA v5: las hojas Ventas ML, Ventas Woo y Ventas directas
- *  cambian de columnas (se agrega "Situación"), así que el script las rehace solo:
- *  la hoja antigua queda guardada como "... (anterior fecha)" y todo pasa a la
- *  nueva. Lo que tenías en Notas se separa: CANCELACIÓN / DEVOLUCIÓN, CLIENTE
- *  QUIERE FACTURA y CAMBIO DE PRODUCTO van a Situación; el resto queda en Notas.
- *  Cuando revises que está todo, puedes borrar las hojas "(anterior ...)".
- *
- *  SINCRONIZAR: "Sincronizar todo", "Sincronizar solo Mercado Libre" o
- *  "Sincronizar solo WooCommerce". La automática (cada hora) sincroniza todo.
- *  Las hojas se escriben de forma segura: nunca se borra una hoja para volver
- *  a escribirla, y una venta que ya está en la hoja no desaparece.
+ *  INSTALACIÓN (planilla nueva)
+ *  0. En la planilla ANTERIOR: Ventas → "Desactivar sincronización automática". Si las dos siguen
+ *     sincronizando, se pelean la conexión con Mercado Libre.
+ *  1. Crea una planilla nueva en Google Drive. Archivo → Configuración → zona horaria Santiago.
+ *  2. Extensiones → Apps Script: borra lo que haya, pega este código completo y guarda (disquete).
+ *     En ⚙️ Configuración del proyecto, zona horaria Santiago.
+ *  3. Recarga la planilla y usa el menú Ventas:
+ *     "1. Configuración": claves de Mercado Libre y WooCommerce, fecha desde la que cargar ventas,
+ *        comisiones, costo Flex y planilla de costos. Las claves las puedes copiar desde la planilla
+ *        anterior: Extensiones → Apps Script → ⚙️ Configuración del proyecto → Propiedades del script
+ *        (ML_CLIENT_ID, ML_CLIENT_SECRET, ML_REDIRECT, WC_URL, WC_KEY, WC_SECRET).
+ *     "2. Conectar Mercado Libre".
+ *     "3. Importar desde la planilla anterior" (opcional): trae el Historial de costos, las Ventas
+ *        directas y lo que escribiste a mano en Ventas ML / Ventas Woo (Situación, Notas, Documento,
+ *        Folio, envíos, pérdidas) desde la fecha de inicio. La planilla anterior no se modifica.
+ *     "Sincronizar todo": repítelo hasta que diga "completa" (cada vez carga lo que alcanza).
+ *     "4. Activar sincronización automática (cada hora)".
  *
  *  HOJAS
- *  - Ventas ML y Ventas Woo: una fila por producto vendido, agrupadas
- *    por mes (lo más reciente arriba). Una venta cancelada o devuelta queda
- *    en su misma fila, en rojo, con Costo total y Ganancia en 0.
- *  - Historial de costos (solo Mercado Libre y WooCommerce): cada producto
- *    vendido se agrega solo. Columnas:
- *    Plataforma | SKU / ID | Producto | Costo unitario | Vigente desde |
- *    Estado | Origen del costo | Actualizado el.
- *    "Vigente desde" = "Todas las ventas" → ese costo aplica a todas las
- *    ventas. Si el costo cambia, va otra fila con el mismo SKU, el costo
- *    nuevo y la fecha desde la que rige.
- *    Estado (lo pone el script): Vigente (el que se usa hoy), Anterior
- *    (en gris: solo para ventas antiguas) o Falta costo (fila en rojo).
- *    Origen: "PMP planilla de costos" (traído de la otra planilla, con
- *    cuántas compras usa el PMP), "Costo pack", "Escrito a mano" (lo
- *    escribiste tú aquí o en una hoja de ventas). "Actualizado el" = cuándo
- *    se trajo o escribió ese costo.
- *    Los costos de Mercado Libre y WooCommerce se traen solos desde la
- *    planilla de costos (ver CONEXIÓN más abajo).
- *  - Ventas directas: hoja que llenas a mano (Fecha, Cliente, Producto,
- *    Cantidad, Cantidad total, Precio unit., Venta total, Medio de pago,
- *    Envío, Costo total, Ganancia, Documento, Folio, Boleta/Factura anulada,
- *    Situación, Notas, Pérdida). Es totalmente independiente: no lee ni escribe
- *    el Historial de costos ni la planilla de costos. El Costo total lo escribes
- *    tú en cada venta (cada venta puede tener su propio precio y costo).
- *  - Resumen: ventas, costos, devoluciones, cancelaciones y ganancia por mes.
+ *  - Ventas ML y Ventas Woo: una fila por producto vendido, agrupadas por mes (lo más reciente
+ *    arriba). Una venta cancelada o devuelta queda en su misma fila, en rojo, con Costo total y
+ *    Ganancia en 0. No agregues filas a mano en estas dos hojas: las ordena el script.
+ *  - Historial de costos (solo Mercado Libre y WooCommerce): cada producto vendido se agrega solo.
+ *    "Vigente desde" = "Todas las ventas" → ese costo aplica a todas las ventas. Si el costo cambia,
+ *    va otra fila con el mismo SKU, el costo nuevo y la fecha desde la que rige.
+ *    Estado (lo pone el script): Vigente, Anterior (gris), Falta costo (rojo) o "Desde dd/mm/aaaa".
+ *    Origen: "PMP planilla de costos", "Costo pack" o "Escrito a mano".
+ *  - Ventas directas: la llenas a mano. Es independiente del Historial y de la planilla de costos:
+ *    el Costo total lo escribes tú en cada venta.
+ *  - Resumen: ventas, costos, cancelaciones/devoluciones, pérdidas y ganancia por mes.
  *
- *  COMISIONES WOOCOMMERCE: Mercado Pago = comisión real de cada pago;
- *  Flow = % promedio (3% por defecto); Transferencia directa = 0%.
+ *  COMISIONES WOOCOMMERCE: Mercado Pago = comisión real de cada pago; Flow = % (3% + IVA por
+ *  defecto); Transferencia = 0%.
  *
- *  ENVÍOS WOOCOMMERCE: "Envío cobrado" = lo que pagó el cliente por el envío (sale
- *  solo del pedido, con IVA; va en el primer producto del pedido). Es solo para saberlo:
- *  ese dinero se le paga al courier, así que no es ganancia.
- *  "Envío (costo)" = lo que te costó despacharlo, solo si fue distinto (lo escribes tú,
- *  ej. cuando por un atraso lo mandaste por otro courier más rápido). Si lo escribes,
- *  la diferencia con el Envío cobrado se resta (o se suma, si salió más barato).
- *  Si lo dejas vacío, el envío no afecta la ganancia.
+ *  ENVÍOS WOOCOMMERCE: "Envío cobrado" = lo que pagó el cliente (va en el primer producto del
+ *  pedido). Es solo para saberlo: ese dinero es del courier, no es ganancia. "Envío (costo)" lo
+ *  escribes tú solo si el despacho costó distinto (ej. otro courier): entonces la diferencia con el
+ *  Envío cobrado se resta (o se suma, si salió más barato). Vacío = el envío no afecta la ganancia.
  *
- *  SIGNOS (todo se guarda en positivo; el script resta o suma):
- *  Ganancia = Venta − Comisión − Cargos envío + Bonificaciones − Costo total
- *  En Woo: Ganancia = Venta − Comisión − Costo total − (Envío (costo) − Envío cobrado)
- *  (lo último solo si escribiste un Envío (costo); vacío = el envío no cuenta)
- *  En ML, Cargos y Bonificaciones salen del cobro real de la venta (lo que
- *  recibes en Mercado Pago). En Flex se suma tu costo de despacho (2.800 por
- *  defecto) y la "Bonificación por envío" que ML paga aparte (valor del envío
- *  menos la parte que te corresponde pagar).
+ *  GANANCIA (todo se guarda en positivo; el script resta o suma)
+ *  ML:  Venta − Comisión − Cargos envío + Bonificaciones − Costo total − Pérdida
+ *  Woo: Venta − Comisión − Costo total − (Envío (costo) − Envío cobrado) − Pérdida
+ *  En ML, Cargos y Bonificaciones salen del cobro real de Mercado Pago. En Flex se suma tu costo de
+ *  despacho (2.800 por defecto) y la bonificación por envío que ML paga aparte.
  *
  *  SITUACIÓN Y NOTAS (en las tres hojas de ventas)
- *  - Situación: desplegable con el estado de la venta para ti:
- *      CANCELACIÓN / DEVOLUCIÓN → la venta queda en rojo, ganancia 0. Si la
- *        cancelación viene de ML o Woo, el script la pone solo.
- *      CLIENTE QUIERE FACTURA → en naranjo (y Documento/Folio mientras no sea
- *        Factura). No afecta la ganancia. En Woo llega solo si el cliente pidió
- *        factura en el checkout.
- *      CAMBIO DE PRODUCTO → toda la fila en azul. No afecta la ganancia.
- *      REEMBOLSO PARCIAL → lo pone el script en Woo (el monto y la nota de
- *        crédito quedan en "Detalle anulación / reembolso").
- *  - Notas: texto libre. Escribe lo que quieras: el script nunca lo cambia.
+ *  - Situación (desplegable): CANCELACIÓN / DEVOLUCIÓN (fila roja, ganancia 0; si viene de ML o Woo
+ *    la pone el script), CLIENTE QUIERE FACTURA (naranjo; en Woo llega sola si la pidió en el
+ *    checkout), CAMBIO DE PRODUCTO (fila azul) y REEMBOLSO PARCIAL (la pone el script en Woo).
+ *  - Notas: texto libre. El script nunca la cambia.
  *
- *  EN LAS HOJAS DE VENTAS TAMBIÉN PUEDES EDITAR
- *  - Costo unit. (se guarda en el Historial).
- *  - Pérdida / costo extra: lo que perdiste por cosas que la planilla no ve
- *    (ej. una devolución en que ML te descontó envíos u otros cargos). Escríbelo
- *    en positivo: se resta de la Ganancia. En una venta cancelada/devuelta la
- *    Ganancia queda en −Pérdida (en vez de 0). El Resumen lo muestra aparte.
- *  - Boleta/Factura anulada: el documento que anulaste (al cambiar boleta por
- *    factura, o en una devolución con nota de crédito). En ML y en Woo se llena
- *    solo: devolución con NC → Documento "Nota de crédito", Folio = NC y aquí la
- *    boleta o factura anulada.
- *  - Cargo envío y Bonificación (si los corriges a mano, no se pisan).
- *  - En Woo, los pedidos con retiro en local se pintan en verde claro (toda la
- *    fila) hasta que el pedido quede "Completado".
- *  - En Woo: Documento, Folio y Boleta/Factura anulada se llenan solos con las
- *    boletas, facturas y notas de crédito que adjuntas o emites en la tienda con
- *    el plugin Kodkulla Facturas (versión 4.5 o superior). Si un pedido no tiene
- *    documentos en la tienda, puedes escribirlos a mano. Envío (costo) sigue
- *    siendo manual. Los pedidos sin documento se pintan en naranjo.
- *    Para completar los pedidos que ya estaban en la hoja: menú Ventas →
- *    "Traer boletas y facturas de WooCommerce" (una vez).
- *  No agregues filas a mano en Ventas ML ni Ventas Woo: se reordenan solas.
+ *  PUEDES EDITAR en Ventas ML / Ventas Woo: Costo unit. (se guarda en el Historial), Pérdida / costo
+ *  extra, Documento, Folio y Boleta/Factura anulada (se copian a los demás productos del pedido),
+ *  Cargos envío y Bonificaciones en ML (quedan "Manual"), Envío (costo) en Woo, Situación y Notas.
+ *  En Woo, Documento y Folio llegan solos desde el plugin Kodkulla Facturas (4.5 o superior).
  *
- *  MESES (menú Ventas → Meses)
- *  - Congelar: eliges el último mes a congelar y ese mes y todos los anteriores
- *    quedan fijos: la sincronización no los vuelve a tocar (ni pedidos, ni
- *    cobros, ni costos del Historial). Sus bandas dicen "🔒 congelado". Puedes
- *    seguir escribiendo a mano en ellos. Para descongelar, elige un mes anterior
- *    o escribe "ninguno".
- *  - Descargar: crea en tu Drive (en la misma carpeta de la planilla) una copia
- *    solo con los meses que elijas (Ventas ML, Ventas Woo, Ventas directas y
- *    Resumen, con sus colores) y te da el enlace para bajarla en Excel.
- *  - Eliminar: borra de las hojas de ventas todos los meses hasta el que elijas
- *    (para empezar un año de cero en la misma planilla). Esos meses quedan
- *    congelados y la fecha de inicio pasa al mes siguiente, así la
- *    sincronización nunca los vuelve a traer. Descárgalos antes.
- *    Ej. empezar 2027 de cero: Congelar hasta 12/2026 → Descargar 01/2026-12/2026
- *    → Eliminar hasta 12/2026.
+ *  MESES (menú Ventas → Meses): Congelar (la sincronización ya no toca esos meses), Descargar (copia
+ *  en Drive + Excel) y Eliminar (borra meses ya descargados para empezar un año de cero).
  *
- *  CONEXIÓN CON LA PLANILLA DE COSTOS (cada una sigue en su propio Google Sheets)
- *  1. Menú Ventas → "Conectar planilla de costos" y pega la dirección de la
- *     planilla de costos.
- *  2. Una sola vez: "Pasar WooCommerce de ID a SKU". Desde ahora WooCommerce
- *     se guarda con el SKU (igual que Mercado Libre); si un producto no tiene
- *     SKU en WooCommerce, queda con su ID.
- *  3. "Traer costos de la planilla de costos". Después corre solo en cada
- *     sincronización (también la automática).
- *  Se usa el PMP con IVA de las hojas Costos y Packs, buscado por SKU.
- *  Cuando el PMP cambia, se agrega en el Historial una fila con el costo nuevo
- *  y "Vigente desde" = hoy: las ventas anteriores mantienen su costo. Si un
- *  producto vendido no tenía costo, se completa y aplica a todas sus ventas.
- *  Un costo que cambies a mano aquí se respeta hasta que el PMP vuelva a
- *  cambiar en la planilla de costos. Ventas directas no se conecta.
+ *  PLANILLA DE COSTOS: se lee el PMP con IVA de las hojas Costos y Packs, por SKU. Cuando el PMP
+ *  cambia, se agrega una fila al Historial vigente desde hoy (las ventas anteriores no cambian).
+ *  La sincronización la lee cada 3 horas, y al momento si se vendió un producto nuevo;
+ *  "Traer costos" la lee cuando quieras.
  * ==================================================================
  */
 
 // ---------------- Configuración general ----------------
+const VERSION = '6.0';
+const HOJA_ML = 'Ventas ML';
+const HOJA_WC = 'Ventas Woo';
 const HOJA_COSTOS = 'Historial de costos';
 const HOJA_RESUMEN = 'Resumen';
 const HOJA_DIRECTAS = 'Ventas directas';
@@ -146,84 +86,67 @@ const ML_AUTH = 'https://auth.mercadolibre.cl/authorization';
 
 const PLAT_ML = 'Mercado Libre';
 const PLAT_WC = 'WooCommerce';
-const PLAT_DIR = 'Ventas directas'; // solo para el Resumen y los colores: Ventas directas no usa el Historial
+const PLAT_DIR = 'Ventas directas'; // solo para el Resumen y los colores
 
-const FECHA_INICIO_DEFECTO = new Date(2026, 9, 1); // 01/10/2026
-const COSTO_FLEX_DEFECTO = 2800;                   // lo que te cuesta despachar un Flex
+const FECHA_INICIO_DEFECTO = new Date(2026, 11, 1); // 01/12/2026
+const COSTO_FLEX_DEFECTO = 2800;
 
-// Planilla de costos (otro Google Sheets): de ahí se leen los PMP por SKU
-const COSTOS_CON_IVA = true; // el Historial guarda costos con IVA (como lo venías haciendo); false = netos
-// hoja, primera fila de datos. Columnas: A = SKU, C = PMP neto, D = PMP c/IVA
+// Planilla de costos (otro Google Sheets): hoja y primera fila de datos. A = SKU, C = PMP neto, D = PMP c/IVA
+const COSTOS_CON_IVA = true;
 const COSTOS_HOJAS = [['Costos', 6], ['Packs', 5]];
+const HORAS_COSTOS = 3; // la sincronización automática lee la planilla de costos cada 3 horas
 
-// Cancelaciones y devoluciones se tratan igual: "CANCELACIÓN / DEVOLUCIÓN"
+// Situación, documentos y estados
 const MARCA_ANULADA = 'CANCELACIÓN / DEVOLUCIÓN';
-const MARCA_DEV = 'CLIENTE DEVOLUCIÓN'; // marcas de versiones anteriores (se siguen reconociendo)
-const MARCA_CAN = 'CLIENTE CANCELÓ';
+const MARCA_FACTURA = 'CLIENTE QUIERE FACTURA';
+const MARCA_CAMBIO = 'CAMBIO DE PRODUCTO';
+const SIT_PARCIAL = 'REEMBOLSO PARCIAL';
+const MARCAS_ANTIGUAS = ['CLIENTE DEVOLUCIÓN', 'CLIENTE CANCELÓ']; // versiones anteriores (al importar)
+const OPCIONES_SITUACION = [MARCA_ANULADA, MARCA_FACTURA, MARCA_CAMBIO, SIT_PARCIAL];
+const OPCIONES_SITUACION_DIR = [MARCA_ANULADA, MARCA_FACTURA, MARCA_CAMBIO];
 const ESTADO_ANULADA = 'Cancelada / devuelta';
 const DOC_NC = 'Nota de crédito';
 const OPCIONES_DOCUMENTO = ['Boleta', 'Factura', DOC_NC, 'Sin factura'];
-// estados que el script escribe en Ventas ML (también válidos en el desplegable)
 const OPCIONES_DOCUMENTO_ML = OPCIONES_DOCUMENTO.concat(['Adjunta (sin folio)', 'N/D (ver en ML)']);
-const MARCA_FACTURA = 'CLIENTE QUIERE FACTURA'; // recordatorio: no anula la venta
-const MARCA_CAMBIO = 'CAMBIO DE PRODUCTO';       // fila completa en azul; no anula la venta
-const COLOR_CAMBIO = '#cfe2f3', COLOR_CAMBIO_TXT = '#0b5394';
-// Historial de costos: columnas, textos y colores
-const HC = { PLAT: 1, LLAVE: 2, PRODUCTO: 3, COSTO: 4, DESDE: 5, ESTADO: 6, ORIGEN: 7, FECHA: 8 };
-const HIST_COLS = 8;
-const HIST_ENCABEZADOS = ['Plataforma', 'SKU / ID', 'Producto (referencia)', 'Costo unitario', 'Vigente desde',
-  'Estado', 'Origen del costo', 'Actualizado el'];
-const VIGENTE_TODAS = 'Todas las ventas';            // "Vigente desde" sin fecha: aplica a todas las ventas
-const ORIGEN_PMP = 'PMP planilla de costos';
-const ORIGEN_PACK = 'Costo pack · planilla de costos';
-const ORIGEN_MANO = 'Escrito a mano';
-const COLOR_PLATAFORMA = { 'Mercado Libre': '#fce5cd', 'WooCommerce': '#d9d2e9' };
-const HIST_COLOR = {
-  fondo: ['#ffffff', '#f3f6f9'], costo: ['#eef7f0', '#dcefe2'],
-  rojo: '#f4c7c3', rojoTxt: '#a50e0e', anterior: '#f1f3f4', anteriorTxt: '#9aa0a6',
-  vigente: '#137333', mano: '#1967d2', directas: '#5f6368', programado: '#1967d2', gris: '#80868b',
-  grupo: { producto: '#37474f', costo: '#137333', origen: '#1a73e8' }, borde: '#7a8088', bordeSuave: '#e1e4e8'
-};
-const ORDEN_PLATAFORMA = { 'Mercado Libre': 0, 'WooCommerce': 1 };
-const PLATS_HISTORIAL = [PLAT_ML, PLAT_WC]; // el Historial de costos es solo de Mercado Libre y WooCommerce
-const COLOR_RETIRO = '#d9ead3'; // Woo: retiro en local pendiente → fila verde claro (hasta "Completado")
-const SIT_PARCIAL = 'REEMBOLSO PARCIAL';           // lo pone el script en Woo
-// Situación: desplegable (Notas queda para texto libre)
-const OPCIONES_SITUACION = [MARCA_ANULADA, MARCA_FACTURA, MARCA_CAMBIO, SIT_PARCIAL];
-const OPCIONES_SITUACION_DIR = [MARCA_ANULADA, MARCA_FACTURA, MARCA_CAMBIO];
-const COLOR_PARCIAL = '#fce8b2';                // amarillo: REEMBOLSO PARCIAL
-const COLOR_FACTURA = '#f6b26b';                // naranjo: "CLIENTE QUIERE FACTURA"
-const COLOR_NC = '#e06666', COLOR_NC_TXT = '#ffffff'; // rojo: Documento "Nota de crédito"
+const MOTIVO_MANUAL = 'Marcada a mano en Situación';
+const SIN_NOMBRE = '—';
+const TIPOS_DTE = { '33': 'Factura', '34': 'Factura exenta', '39': 'Boleta', '41': 'Boleta exenta',
+  '56': 'Nota de débito', '61': 'Nota de crédito' };
+const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO',
+  'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 
+// Mercado Libre
 const DIAS_REVISION_FACTURAS = 60;
 const VENTANA_ML_DIAS = 3;
-const TIEMPO_MAX_MS = 4 * 60 * 1000;   // deja 2 minutos para escribir las hojas (Google corta a los 6)
-const TIEMPO_ML_MS = 2.5 * 60 * 1000;  // lectura de pedidos ML cuando también se sincroniza WooCommerce
+const UMBRAL_ENVIO_GRATIS = 19990; // bajo este monto, ML bonifica el envío Flex completo
+const VERSION_COBRO = 10;          // si cambia la forma de calcular, las ventas recientes se recalculan
+
+// Tiempos (Google corta cada ejecución a los 6 minutos)
+const TIEMPO_MAX_MS = 4 * 60 * 1000;  // leer pedidos; deja tiempo para escribir las hojas
+const TIEMPO_ML_MS = 2.5 * 60 * 1000; // Mercado Libre cuando también se sincroniza WooCommerce
+
 // Lo que escribes tú: si lo cambias mientras corre una sincronización, se respeta tu cambio
 const CAMPOS_MANUALES = {
   'Mercado Libre': ['situacion', 'notas', 'perdida', 'doc', 'folio', 'boletaAnulada', 'cargoEnvio', 'bonif', 'bonifOrigen'],
   'WooCommerce': ['situacion', 'notas', 'perdida', 'doc', 'folio', 'boletaAnulada', 'cargoEnvio']
 };
-const CAMPOS_DINERO_EDITABLES = ['cant', 'precio', 'venta', 'comision', 'envioCobrado', 'cargoEnvio', 'bonif', 'perdida'];
-
-const TIPOS_DTE = {
-  '33': 'Factura', '34': 'Factura exenta', '39': 'Boleta', '41': 'Boleta exenta',
-  '56': 'Nota de débito', '61': 'Nota de crédito'
-};
-const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO',
-  'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
-const ORDEN_TIPO = { VENTA: 0, ANULADA: 1 };
 const CAMPOS_NUM = ['cant', 'precio', 'venta', 'comision', 'envioCobrado', 'cargoEnvio', 'bonif', 'perdida'];
+const CAMPOS_DINERO_EDITABLES = CAMPOS_NUM;
 
+// Filas de las hojas: margen de filas vacías al final y de a cuántas se agregan
+const FILAS_CRECER = 500;
+const FILAS_MARGEN = 300;
+
+// ---------------- Colores ----------------
 const FORMATO_DINERO = '"$"#,##0;[Red]-"$"#,##0';
-// Temática verde. Filas alternadas blanco / gris claro para leer más fácil.
-const COLOR = {
-  banda: '#1e5631', bandaTxt: '#ffffff', tintes: ['#ffffff', '#f2f2f2'],
-  rojaFondo: '#fde2e2', rojaTxt: '#c00000', amarillo: '#fff3b0', naranjo: '#ffe0b2',
-  total: '#e2efda', encabezado: '#a9d08e', encabezadoTxt: '#0b2e13', pestana: '#1e5631',
-  inicioMes: '#c6e0b4'
-};
-// Tonalidad de cada hoja: Mercado Libre verde, WooCommerce morado, Ventas directas gris
+const COLOR = { rojaFondo: '#fde2e2', rojaTxt: '#c00000', amarillo: '#fff3b0', naranjo: '#ffe0b2',
+  total: '#e2efda', encabezado: '#a9d08e', encabezadoTxt: '#0b2e13', banda: '#1e5631', bandaTxt: '#ffffff' };
+const COLOR_CAMBIO = '#cfe2f3', COLOR_CAMBIO_TXT = '#0b5394';
+const COLOR_RETIRO = '#d9ead3';  // Woo: retiro en local pendiente (hasta "Completado")
+const COLOR_PARCIAL = '#fce8b2';
+const COLOR_FACTURA = '#f6b26b';
+const COLOR_NC = '#e06666', COLOR_NC_TXT = '#ffffff';
+const COLOR_REPETIDO = '#b0b0b0'; // documento igual al del producto de arriba (mismo pedido)
 const TEMA = {
   'Mercado Libre': { encabezado: '#a9d08e', encabezadoTxt: '#0b2e13', banda: '#1e5631', bandaTxt: '#ffffff',
     tintes: ['#ffffff', '#f2f2f2'], pestana: '#1e5631', resumen: '#eaf4e4' },
@@ -232,51 +155,45 @@ const TEMA = {
   'Ventas directas': { encabezado: '#b7b7b7', encabezadoTxt: '#000000', banda: '#434343', bandaTxt: '#ffffff',
     tintes: ['#ffffff', '#f3f3f3'], pestana: '#666666', resumen: '#f3f3f3', inicioMes: '#d9d9d9' }
 };
-const SIN_NOMBRE = '—'; // cuando aún no se consigue el nombre del cliente
-const MOTIVO_MANUAL = 'Marcada a mano en Situación';
-const UMBRAL_ENVIO_GRATIS = 19990; // bajo este monto, ML bonifica el envío Flex completo
-const VERSION_COBRO = 10;
-const VERSION_TEMA = '5.1';         // colores, reglas y listas de las hojas: se aplican una vez por versión
-const HORAS_COSTOS = 3;             // la sincronización automática trae la planilla de costos cada 3 horas           // si cambia la forma de calcular, las ventas recientes se recalculan
+// Estilo de cada fila (columna oculta "Estilo"): las reglas de color de la hoja lo leen
+const EST = { PAR: 0, IMPAR: 1, BANDA: 2, ANULADA: 3, CAMBIO: 4, RETIRO: 5 };
 
-// ---------------- Columnas de cada hoja ----------------
-// [campo, título, formato, extra]   formato: fecha|mes|texto|dinero|entero   extra: formula|oculto
+// ---------------- Columnas de las hojas de ventas ----------------
+// [campo, título, formato, extra]   formato: fecha|texto|dinero|entero   extra: calc (lo calcula el script) | oculto
 const ESQ = {};
-ESQ[PLAT_ML] = crearEsquema('Ventas ML', [
+ESQ[PLAT_ML] = crearEsquema(HOJA_ML, [
   ['fecha', 'Fecha', 'fecha'], ['producto', 'Producto'], ['cliente', 'Cliente'], ['pedido', 'N° venta', 'texto'],
   ['llave', 'SKU / ID', 'texto'], ['cant', 'Cantidad', 'entero'], ['precio', 'Precio unit.', 'dinero'],
   ['venta', 'Venta', 'dinero'], ['comision', 'Comisión ML', 'dinero'],
   ['cargoEnvio', 'Cargos envío', 'dinero'], ['bonif', 'Bonificaciones', 'dinero'], ['bonifOrigen', 'Origen bonif.'],
-  ['costoU', 'Costo unit.', 'dinero'], ['costoT', 'Costo total', 'dinero', 'formula'],
-  ['ganancia', 'Ganancia', 'dinero', 'formula'], ['modo', 'Modo envío'], ['estado', 'Estado'],
+  ['costoU', 'Costo unit.', 'dinero'], ['costoT', 'Costo total', 'dinero', 'calc'],
+  ['ganancia', 'Ganancia', 'dinero', 'calc'], ['modo', 'Modo envío'], ['estado', 'Estado'],
   ['doc', 'Documento'], ['folio', 'Folio', 'texto'], ['boletaAnulada', 'Boleta/Factura anulada', 'texto'],
-  ['situacion', 'Situación'], ['notas', 'Notas', 'texto'],
-  ['perdida', 'Pérdida / costo extra', 'dinero'],
+  ['situacion', 'Situación'], ['notas', 'Notas', 'texto'], ['perdida', 'Pérdida / costo extra', 'dinero'],
   ['anulFecha', 'Fecha anulación / reembolso', 'fecha'], ['anulMotivo', 'Detalle anulación / reembolso'],
-  ['mes', 'Mes', 'mes', 'oculto'], ['envioId', 'ID envío', 'texto', 'oculto'],
-  ['pagos', 'ID pago', 'texto', 'oculto'], ['detalle', 'Detalle cobro (API)', 'texto', 'oculto'],
-  ['id', 'ID fila', 'texto', 'oculto'],
-  ['tipo', 'Tipo fila', null, 'oculto']
+  ['envioId', 'ID envío', 'texto', 'oculto'], ['pagos', 'ID pago', 'texto', 'oculto'],
+  ['detalle', 'Detalle cobro (API)', 'texto', 'oculto'], ['id', 'ID fila', 'texto', 'oculto'],
+  ['estilo', 'Estilo', 'entero', 'oculto']
 ]);
-ESQ[PLAT_WC] = crearEsquema('Ventas Woo', [
+ESQ[PLAT_WC] = crearEsquema(HOJA_WC, [
   ['fecha', 'Fecha', 'fecha'], ['producto', 'Producto'], ['cliente', 'Cliente'], ['pedido', 'N° pedido', 'texto'],
   ['llave', 'SKU / ID', 'texto'], ['cant', 'Cantidad', 'entero'], ['precio', 'Precio unit.', 'dinero'],
   ['venta', 'Venta', 'dinero'], ['medio', 'Medio de pago'], ['comision', 'Comisión pasarela', 'dinero'],
   ['envioCobrado', 'Envío cobrado', 'dinero'], ['cargoEnvio', 'Envío (costo)', 'dinero'],
-  ['costoU', 'Costo unit.', 'dinero'], ['costoT', 'Costo total', 'dinero', 'formula'],
-  ['ganancia', 'Ganancia', 'dinero', 'formula'], ['modo', 'Método envío'], ['estado', 'Estado'],
+  ['costoU', 'Costo unit.', 'dinero'], ['costoT', 'Costo total', 'dinero', 'calc'],
+  ['ganancia', 'Ganancia', 'dinero', 'calc'], ['modo', 'Método envío'], ['estado', 'Estado'],
   ['doc', 'Documento'], ['folio', 'Folio', 'texto'], ['boletaAnulada', 'Boleta/Factura anulada', 'texto'],
-  ['situacion', 'Situación'], ['notas', 'Notas', 'texto'],
-  ['perdida', 'Pérdida / costo extra', 'dinero'],
+  ['situacion', 'Situación'], ['notas', 'Notas', 'texto'], ['perdida', 'Pérdida / costo extra', 'dinero'],
   ['anulFecha', 'Fecha anulación / reembolso', 'fecha'], ['anulMotivo', 'Detalle anulación / reembolso'],
-  ['mes', 'Mes', 'mes', 'oculto'], ['id', 'ID fila', 'texto', 'oculto'], ['tipo', 'Tipo fila', null, 'oculto']
+  ['id', 'ID fila', 'texto', 'oculto'], ['estilo', 'Estilo', 'entero', 'oculto']
 ]);
 
 function crearEsquema(hoja, defs) {
-  const campos = defs.map(d => ({ k: d[0], t: d[1], f: d[2] || null, formula: d[3] === 'formula', oculto: d[3] === 'oculto' }));
+  const campos = defs.map(d => ({ k: d[0], t: d[1], f: d[2] || null, calc: d[3] === 'calc', oculto: d[3] === 'oculto' }));
   const col = {};
   campos.forEach((c, i) => { col[c.k] = i; });
-  return { hoja: hoja, campos: campos, col: col, n: campos.length };
+  const visibles = campos.findIndex(c => c.oculto);
+  return { hoja: hoja, campos: campos, col: col, n: campos.length, visibles: visibles < 0 ? campos.length : visibles };
 }
 
 function esquemaPorHoja(nombre) {
@@ -294,147 +211,32 @@ function onOpen() {
     .addItem('Sincronizar solo Mercado Libre', 'sincronizarML')
     .addItem('Sincronizar solo WooCommerce', 'sincronizarWoo')
     .addSeparator()
-    .addItem('1. Configurar Mercado Libre', 'mlConfigurar')
+    .addItem('1. Configuración', 'configurar')
     .addItem('2. Conectar Mercado Libre', 'mlConectar')
-    .addItem('3. Configurar WooCommerce', 'wcConfigurar')
-    .addItem('4. Fecha desde la que cargar ventas', 'configurarFechaInicio')
-    .addItem('5. Activar sincronización automática (cada hora)', 'activarAutomatico')
-    .addSeparator()
-    .addItem('Conectar planilla de costos', 'conectarPlanillaCostos')
-    .addItem('Traer costos de la planilla de costos', 'traerCostos')
-    .addItem('Pasar WooCommerce de ID a SKU (una vez)', 'wooIdASku')
-    .addItem('Traer boletas y facturas de WooCommerce', 'wcTraerDocumentos')
-    .addSeparator()
-    .addItem('Costo de despacho Flex', 'configurarCostoFlex')
-    .addItem('Comisiones WooCommerce por medio de pago', 'configurarComisionesWoo')
-    .addItem('Recalcular costos', 'recalcularCostos')
-    .addItem('Reordenar hojas y resumen', 'reordenar')
-    .addItem('Resincronizar todo (desde la fecha de inicio)', 'resincronizarTodo')
-    .addItem('Recuperar ventas WooCommerce', 'recuperarVentasWoo')
+    .addItem('3. Importar desde la planilla anterior', 'importarPlanillaAnterior')
+    .addItem('4. Activar sincronización automática (cada hora)', 'activarAutomatico')
     .addItem('Desactivar sincronización automática', 'desactivarAutomatico')
+    .addSeparator()
+    .addItem('Traer costos de la planilla de costos', 'traerCostos')
+    .addItem('Traer boletas y facturas de WooCommerce', 'wcTraerDocumentos')
+    .addItem('Recalcular costos y resumen', 'recalcularTodo')
+    .addItem('Resincronizar todo (desde la fecha de inicio)', 'resincronizarTodo')
     .addSeparator()
     .addSubMenu(ui.createMenu('Meses (congelar, descargar, eliminar)')
       .addItem('Congelar meses', 'congelarMeses')
       .addItem('Descargar meses (copia en Drive y Excel)', 'descargarMeses')
-      .addItem('Eliminar meses', 'eliminarMeses')
-      .addSeparator()
-      .addItem('Empezar de cero desde una fecha', 'empezarDeCero'))
+      .addItem('Eliminar meses', 'eliminarMeses'))
     .addSeparator()
-    .addItem('Actualizar hojas a esta versión', 'actualizarHojas')
+    .addItem('Reparar formato de las hojas', 'repararFormato')
     .addItem('Diagnóstico (si algo falla o se agota)', 'diagnostico')
     .addToUi();
-  // Al abrir solo se arma el menú: Google corta lo que corre al abrir a los 30 segundos y sin mostrar
-  // errores, así que la actualización de las hojas se hace desde el menú (o en la sincronización).
-  try { if (hojasPorActualizar_().length) avisarActualizacion_(); } catch (e) { console.error(e); }
-}
-
-/** Hojas de ventas cuyas columnas no son las de esta versión (o que no existen). */
-function hojasPorActualizar_() {
-  const ss = SpreadsheetApp.getActive();
-  const faltan = [];
-  [PLAT_ML, PLAT_WC].forEach(p => {
-    const esq = ESQ[p], sh = ss.getSheetByName(esq.hoja);
-    const enc = sh ? sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String) : [];
-    if (enc.slice(0, esq.n).join('|') !== esq.campos.map(c => c.t).join('|')) faltan.push(esq.hoja);
-  });
-  const dir = ss.getSheetByName(HOJA_DIRECTAS);
-  if (!dir || !directasTieneFormatoActual(dir)) faltan.push(HOJA_DIRECTAS);
-  // una actualización que quedó a medias (hoja con títulos pero sin ventas todavía)
-  const p = props();
-  [ESQ[PLAT_ML].hoja, ESQ[PLAT_WC].hoja, HOJA_DIRECTAS].forEach(h => {
-    if (faltan.indexOf(h) < 0 && p.getProperty('MIGRACION ' + h) === 'pendiente') faltan.push(h);
-  });
-  return faltan;
-}
-
-/** true si el error es porque Google tardó demasiado (la operación se puede volver a intentar). */
-function esTiempoAgotado_(e) {
-  return /tiempo de espera|timed out|time.?out|tard[óo] demasiado/i.test(String(e && e.message || e));
-}
-
-/**
- * Menú: muestra qué tan pesada está la planilla, qué documento es cada ID y cuánto tarda cada cosa.
- * Sirve para saber por qué Google se agota ("Se ha agotado el tiempo de espera del servicio Hojas de cálculo").
- */
-function diagnostico() {
-  const ui = SpreadsheetApp.getUi();
-  const ss = SpreadsheetApp.getActive();
-  const p = props();
-  const L = [];
-  const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  L.push('DOCUMENTOS (compara con el ID que aparece en el error)');
-  L.push('  Esta planilla de ventas:  ' + ss.getId());
-  L.push('  Planilla de costos:       ' + (p.getProperty('COSTOS_ID') || '(no conectada)'));
-  L.push('');
-  L.push('ÚLTIMO CORTE POR TIEMPO:  ' + (p.getProperty('ULTIMO_CORTE') || 'ninguno registrado'));
-  L.push('');
-  L.push('HOJAS (filas × columnas = celdas · filas con datos · reglas de formato condicional)');
-  let total = 0;
-  ss.getSheets().forEach(h => {
-    const celdas = h.getMaxRows() * h.getMaxColumns();
-    total += celdas;
-    let reglas = 0;
-    try { reglas = h.getConditionalFormatRules().length; } catch (e) { reglas = '?'; }
-    L.push('  ' + h.getName() + ': ' + miles(h.getMaxRows()) + ' × ' + h.getMaxColumns() + ' = ' + miles(celdas) +
-      ' · ' + miles(h.getLastRow()) + ' con datos · ' + reglas + ' reglas');
-  });
-  L.push('  TOTAL: ' + miles(total) + ' celdas (Google permite 10.000.000; sobre ~2.000.000 todo se pone lento)');
-  L.push('');
-  L.push('TIEMPOS');
-  const medir = (nombre, fn) => {
-    const a = Date.now();
-    try { fn(); L.push('  ' + nombre + ': ' + (Date.now() - a) + ' ms'); }
-    catch (e) { L.push('  ' + nombre + ': FALLÓ a los ' + (Date.now() - a) + ' ms → ' + String(e.message || e).slice(0, 160)); }
-  };
-  medir('Leer Ventas ML', () => leerRegistros(PLAT_ML));
-  medir('Leer Ventas Woo', () => leerRegistros(PLAT_WC));
-  medir('Leer el Historial de costos', () => leerHistorial());
-  medir('Escribir y guardar una celda', () => {
-    const r = ss.getSheetByName(HOJA_RESUMEN) || ss.getSheets()[0];
-    r.getRange(1, 12).setValue('diagnóstico');
-    SpreadsheetApp.flush();
-    r.getRange(1, 12).clearContent();
-    SpreadsheetApp.flush();
-  });
-  if (p.getProperty('COSTOS_ID')) medir('Abrir la planilla de costos', () => SpreadsheetApp.openById(p.getProperty('COSTOS_ID')).getSheets().length);
-  L.push('');
-  L.push('Normal: cada tiempo bajo 2.000 ms. Si "Escribir y guardar" tarda mucho, la planilla de ventas está pesada');
-  L.push('(muchas celdas, fórmulas o reglas: revisa las hojas más grandes). Si lo lento es abrir la de costos, es esa planilla.');
-  const html = '<pre style="font:12px/1.5 monospace;white-space:pre-wrap">' + escaparHtml_(L.join('\n')) + '</pre>';
-  ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(760).setHeight(560), 'Diagnóstico');
-}
-
-function avisarActualizacion_() {
-  SpreadsheetApp.getActive().toast('Hay que actualizar las hojas a la nueva versión: menú Ventas → ' +
-    '"Actualizar hojas a esta versión". Tus datos están a salvo.', 'Ventas', 30);
-}
-
-/** Menú: pasa las hojas a las columnas de esta versión (con todos sus datos). */
-function actualizarHojas() {
-  const ui = SpreadsheetApp.getUi();
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
-  let antes;
+  // Al abrir solo se arma el menú (Google corta lo que corre al abrir a los 30 segundos).
   try {
-    antes = hojasPorActualizar_();
-    asegurarHojas();
-    construirResumen();
-  } catch (e) {
-    if (esTiempoAgotado_(e)) {
-      ui.alert('Google tardó demasiado en responder y cortó la actualización a la mitad.\n\n' +
-        'Tus datos están a salvo (siguen en las hojas "(anterior ...)"). Vuelve a usar "Actualizar hojas a esta ' +
-        'versión": sigue donde quedó. Si se repite, espera unos minutos y vuelve a intentarlo.');
-      return;
+    const p = props();
+    if (!p.getProperty('ML_CLIENT_ID') && !p.getProperty('WC_URL')) {
+      SpreadsheetApp.getActive().toast('Para empezar: menú Ventas → "1. Configuración".', 'Ventas', 15);
     }
-    throw e;
-  } finally {
-    lock.releaseLock();
-  }
-  const n = { ml: leerRegistros(PLAT_ML).length, woo: leerRegistros(PLAT_WC).length, dir: directasFilas().length };
-  ui.alert((antes.length ? 'Listo: se actualizaron ' + antes.join(', ') + '.' : 'Las hojas ya estaban actualizadas.') + '\n\n' +
-    'Ventas ML: ' + n.ml + ' filas · Ventas Woo: ' + n.woo + ' filas · Ventas directas: ' + n.dir + ' ventas.\n\n' +
-    'Las hojas antiguas quedaron como "... (anterior fecha)". Cuando revises que está todo, puedes borrarlas.' +
-    (props().getProperty('WC_ULTIMA') ? '' : '\n\nWooCommerce se volverá a leer en la próxima sincronización para completar "Envío cobrado".'));
+  } catch (e) { console.error(e); }
 }
 
 function onEdit(e) {
@@ -442,22 +244,22 @@ function onEdit(e) {
     if (!e || !e.range) return;
     const hoja = e.range.getSheet();
     const nombre = hoja.getName();
-    if (nombre === HOJA_COSTOS) {
-      const lock = tomarLock(5000);
-      if (lock === false) { aviso('Hay una sincronización en curso: los costos se recalcularán al terminar.'); return; }
-      try { marcarEdicionHistorial_(e.range); pintarHistorial(); recalcularCostos(); construirResumen(); }
-      finally { if (lock) lock.releaseLock(); }
+    if (nombre === HOJA_DIRECTAS) {
+      if (directasOnEdit(hoja, e.range) !== false) construirResumen_();
       return;
     }
-    if (nombre === HOJA_DIRECTAS) { if (directasOnEdit(hoja, e.range) !== false) construirResumen(); return; }
     const esq = esquemaPorHoja(nombre);
-    if (!esq || e.range.getRow() < 2) return;
+    if (nombre !== HOJA_COSTOS && (!esq || e.range.getLastRow() < 2)) return;
+    if (!hojasCompatibles_()) return;
     const lock = tomarLock(5000);
     if (lock === false) {
       aviso('Hay una sincronización en curso. Tu cambio quedó guardado; si no se ve reflejado, vuelve a hacerlo en unos minutos.');
       return;
     }
-    try { alEditarVentas(e, hoja, esq); } finally { if (lock) lock.releaseLock(); }
+    try {
+      if (nombre === HOJA_COSTOS) alEditarHistorial_(e.range);
+      else alEditarVentas_(e.range, hoja, esq);
+    } finally { if (lock) lock.releaseLock(); }
   } catch (err) {
     console.error(err);
   }
@@ -471,41 +273,6 @@ function tomarLock(ms) {
   try { return lock.tryLock(ms) ? lock : false; } catch (e) { return null; }
 }
 
-/** Lo que pasa al editar una hoja de ventas (Ventas ML o Ventas Woo). */
-function alEditarVentas(e, hoja, esq) {
-  const c1 = e.range.getColumn(), c2 = e.range.getLastColumn();
-  const toca = (k) => c1 <= esq.col[k] + 1 && c2 >= esq.col[k] + 1;
-  // Notas es texto libre: editarla no recalcula nada. Situación sí (colores y anulaciones).
-  const tocaCosto = toca('costoU'), tocaMarca = toca('situacion');
-  const plat = platDeEsquema(esq);
-
-  const tocaDinero = CAMPOS_DINERO_EDITABLES.some(k => (k in esq.col) && toca(k));
-  const tocaDoc = toca('doc') || toca('folio') || toca('boletaAnulada');
-
-  if (tocaDoc && !tocaMarca && !tocaCosto && !tocaDinero) {
-    // Documento / Folio / Boleta-Factura anulada: se copian a todos los productos del mismo pedido
-    if (propagarDocumento(esq, hoja, e.range)) reconstruir(plat, leerRegistros(plat));
-    return;
-  }
-
-  if (tocaCosto) aprenderCostos(plat, hoja, e.range);
-  if (tocaMarca) {
-    reconstruir(plat, leerRegistros(plat));
-  } else if (tocaCosto) {
-    recalcularCostos();
-  } else if (tocaDinero) {
-    if ('bonifOrigen' in esq.col && (toca('bonif') || toca('cargoEnvio'))) marcarEnvioManual(esq, hoja, e.range);
-    if (plat === PLAT_WC && toca('cargoEnvio') && moverEnvioCostoWoo(esq, hoja, e.range)) {
-      recalcularFilas(esq, hoja, 2, hoja.getLastRow() - 1); // se movió a otra fila del mismo pedido
-    } else {
-      recalcularFilas(esq, hoja, e.range.getRow(), e.range.getNumRows());
-    }
-  } else {
-    return;
-  }
-  construirResumen();
-}
-
 // ==================================================================
 //  SINCRONIZACIÓN PRINCIPAL
 // ==================================================================
@@ -514,9 +281,8 @@ function sincronizarML() { sincronizarPlataformas([PLAT_ML]); }
 function sincronizarWoo() { sincronizarPlataformas([PLAT_WC]); }
 
 /**
- * Sincroniza las plataformas indicadas. Hasta dónde se leyó cada plataforma se guarda recién
- * DESPUÉS de escribir las hojas: si Google corta el script antes, la próxima vez se vuelve a
- * leer lo mismo y no se pierde nada.
+ * Sincroniza las plataformas indicadas. Hasta dónde se leyó cada plataforma se guarda recién DESPUÉS
+ * de escribir las hojas: si Google corta antes, la próxima vez se vuelve a leer lo mismo y no se pierde nada.
  */
 function sincronizarPlataformas(plats) {
   const lock = LockService.getScriptLock();
@@ -527,53 +293,58 @@ function sincronizarPlataformas(plats) {
   let pendiente = false;
   try {
     paso_('revisar las hojas');
-    if (hojasPorActualizar_().length) {
-      // Actualizar las hojas ya es bastante trabajo para una ejecución: los pedidos se sincronizan en la próxima.
-      asegurarHojas();
-      construirResumen();
-      aviso('Las hojas se actualizaron a la nueva versión. Vuelve a sincronizar (o espera la automática) para traer los pedidos.');
-      return;
-    }
-    asegurarHojas();
+    if (!asegurarHojas()) return;
     paso_('leer las hojas de ventas');
-    const ctx = crearContexto([].concat(hacerML ? leerRegistros(PLAT_ML) : [], hacerWC ? leerRegistros(PLAT_WC) : []));
+    const lect = {};
+    lect[PLAT_ML] = leerVentas_(PLAT_ML);
+    lect[PLAT_WC] = leerVentas_(PLAT_WC);
+    const ctx = crearContexto([].concat(hacerML ? lect[PLAT_ML].regs : [], hacerWC ? lect[PLAT_WC].regs : []));
     ctx.limiteML = hacerWC ? TIEMPO_ML_MS : TIEMPO_MAX_MS - 60 * 1000;
 
-    paso_('leer Mercado Libre');
     if (hacerML) {
+      paso_('leer Mercado Libre');
       let mlListo = false, cobrosListo = false;
-      try { mlListo = mlSincronizar(ctx, t0); } catch (e) { errores.push('Mercado Libre: ' + e.message); }
-      try { cobrosListo = mlCalcularCobros(ctx, t0); } catch (e) { errores.push('Cobros ML: ' + e.message); }
+      try { mlListo = mlSincronizar(ctx, t0); } catch (e) { if (esCorteHojas_(e)) throw e; errores.push('Mercado Libre: ' + e.message); }
+      try { cobrosListo = mlCalcularCobros(ctx, t0); } catch (e) { if (esCorteHojas_(e)) throw e; errores.push('Cobros ML: ' + e.message); }
       if (props().getProperty('FORZAR_DESDE') && mlListo && cobrosListo) ctx.prop.FORZAR_DESDE = null;
       if (!mlListo || !cobrosListo) pendiente = true;
       try { mlCompletarNombres(ctx, t0); } catch (e) { errores.push('Nombres ML: ' + e.message); }
       try { mlCompletarAnulaciones(ctx, t0); } catch (e) { errores.push('Anulaciones ML: ' + e.message); }
     }
-    paso_('leer WooCommerce');
     if (hacerWC) {
-      try { if (!wcSincronizar(ctx, t0)) pendiente = true; } catch (e) { errores.push('WooCommerce: ' + e.message); }
+      paso_('leer WooCommerce');
+      try { if (!wcSincronizar(ctx, t0)) pendiente = true; } catch (e) { if (esCorteHojas_(e)) throw e; errores.push('WooCommerce: ' + e.message); }
     }
     if (hacerML) {
+      paso_('revisar boletas y facturas de Mercado Libre');
       try { mlRevisarFacturas(ctx, t0); } catch (e) { errores.push('Facturas ML: ' + e.message); }
     }
 
     const todos = Array.from(ctx.regs.values());
-    paso_('agregar productos nuevos al Historial de costos');
-    agregarSkusNuevos(todos);
-    if (costosToca_()) {
-      paso_('traer la planilla de costos');
-      try { traerCostosDePlanilla_(); } catch (e) { errores.push('Planilla de costos: ' + e.message); }
+    paso_('actualizar el Historial de costos');
+    const hist = leerHistorial_();
+    const skusNuevos = agregarSkusNuevos_(hist.filas, todos);
+    if (costosToca_(skusNuevos > 0)) {
+      paso_('leer la planilla de costos');
+      try { traerCostos_(hist.filas); } catch (e) { errores.push('Planilla de costos: ' + e.message); }
+      paso_('actualizar el Historial de costos');
     }
-    paso_('ordenar el Historial de costos');
-    ordenarHistorial();
-    plats.forEach(p => { paso_('escribir la hoja ' + ESQ[p].hoja); reconstruir(p, todos.filter(r => r.plat === p), ctx.orig); });
+    procesarHistorial_(hist.filas, true);
+    escribirHistorial_(hist, hist.filas);
+    const mapa = mapaCostos_(hist.filas);
+
+    const finales = {};
+    plats.forEach(p => {
+      paso_('escribir la hoja ' + ESQ[p].hoja);
+      finales[p] = escribirVentas_(p, todos.filter(r => r.plat === p), { orig: ctx.orig, mapa: mapa });
+    });
     guardarPendientes(ctx); // recién ahora: las hojas ya están escritas
 
     const marca = Utilities.formatDate(new Date(), zona(), 'dd/MM/yyyy HH:mm') + (errores.length ? ' (con errores)' : '');
     if (hacerML) props().setProperty('ULTIMA_SYNC_ML', marca);
     if (hacerWC) props().setProperty('ULTIMA_SYNC_WC', marca);
     paso_('armar el Resumen');
-    construirResumen();
+    construirResumen_(finales[PLAT_ML] || lect[PLAT_ML].regs, finales[PLAT_WC] || lect[PLAT_WC].regs);
 
     const nombre = hacerML && hacerWC ? 'Sincronización' : (hacerML ? 'Mercado Libre' : 'WooCommerce');
     const estado = (pendiente || props().getProperty('FORZAR_DESDE'))
@@ -585,7 +356,7 @@ function sincronizarPlataformas(plats) {
     // Google tardó demasiado: no se guardó hasta dónde se leyó, así que la próxima vez se vuelve a leer lo mismo
     registrarCorte_(e);
     aviso('Google tardó demasiado en responder mientras se iba a ' + PASO_ + '. No se perdió nada: se reintenta en la ' +
-      'próxima sincronización. Si se repite, usa Ventas → Diagnóstico.');
+      'próxima sincronización. Si se repite seguido, usa Ventas → Diagnóstico.');
   } finally {
     lock.releaseLock();
   }
@@ -603,17 +374,42 @@ function registrarCorte_(e) {
   console.error('Corte: ' + txt);
 }
 
+/** true si el error es porque Google tardó demasiado (la operación se puede volver a intentar). */
+function esTiempoAgotado_(e) {
+  return /tiempo de espera|timed out|time.?out|tard[óo] demasiado|service unavailable|servicio no disponible/i
+    .test(String(e && e.message || e));
+}
+
+/** true si Google tardó demasiado con la planilla (no con Mercado Libre o WooCommerce). */
+function esCorteHojas_(e) {
+  return esTiempoAgotado_(e) && /hojas de c[aá]lculo|spreadsheet|documento|document/i.test(String(e && e.message || e));
+}
+
 /**
- * ¿Toca traer la planilla de costos en esta sincronización? Abrir otra planilla es de lo que más tarda,
- * así que la automática la trae cada HORAS_COSTOS horas (y si falló, espera una hora antes de reintentar).
- * "Traer costos de la planilla de costos" (menú) la trae siempre.
+ * Hace una operación de lectura o escritura de la planilla y, si Google tarda demasiado, la reintenta
+ * hasta 2 veces más (esperando un poco). Solo para operaciones que se pueden repetir sin problema
+ * (leer, escribir valores), nunca para insertar o borrar filas.
  */
-function costosToca_() {
+function reintentar_(fn) {
+  for (let i = 0; ; i++) {
+    try { return fn(); } catch (e) {
+      if (!esTiempoAgotado_(e) || i >= 2) throw e;
+      Utilities.sleep(2000 * (i + 1));
+    }
+  }
+}
+
+/**
+ * ¿Toca leer la planilla de costos en esta sincronización? Abrir otra planilla es de lo que más tarda,
+ * así que la automática la lee cada HORAS_COSTOS horas, o antes si se vendió un producto que no estaba en el
+ * Historial (para que tenga su costo de inmediato). Si falló, espera una hora antes de reintentar.
+ */
+function costosToca_(hayNuevos) {
   const p = props();
   if (!p.getProperty('COSTOS_ID')) return false;
   const ultima = Number(p.getProperty('COSTOS_TS') || 0), intento = Number(p.getProperty('COSTOS_INTENTO_TS') || 0);
   if (Date.now() - intento < 3600e3) return false;
-  return Date.now() - ultima >= HORAS_COSTOS * 3600e3;
+  return !!hayNuevos || Date.now() - ultima >= HORAS_COSTOS * 3600e3;
 }
 
 /** Guarda hasta dónde se sincronizó (se llama después de escribir las hojas). */
@@ -623,153 +419,6 @@ function guardarPendientes(ctx) {
     if (ctx.prop[k] === null) p.deleteProperty(k); else p.setProperty(k, String(ctx.prop[k]));
   });
   ctx.prop = {};
-}
-
-/**
- * Cuando escribes Documento, Folio o Boleta/Factura anulada en un producto, se copia a los demás
- * productos del mismo pedido (lo escribes una sola vez por pedido). Devuelve true si copió algo.
- */
-function propagarDocumento(esq, sh, rango) {
-  const ultima = sh.getLastRow();
-  if (ultima < 2) return false;
-  const c = esq.col;
-  const vals = sh.getRange(2, 1, ultima - 1, esq.n).getValues();
-  const desde = Math.max(rango.getRow(), 2) - 2, hasta = rango.getLastRow() - 2;
-  const nuevos = {}; // pedido → [doc, folio, anulada]
-  for (let i = desde; i <= hasta && i < vals.length; i++) {
-    const f = vals[i];
-    if (!f[c.id]) continue;
-    nuevos[String(f[c.pedido])] = [f[c.doc], f[c.folio], f[c.boletaAnulada]];
-  }
-  let cambio = false;
-  vals.forEach((f, i) => {
-    const v = nuevos[String(f[c.pedido])];
-    if (!f[c.id] || !v || (i >= desde && i <= hasta)) return;
-    if (f[c.doc] === v[0] && String(f[c.folio]) === String(v[1]) && String(f[c.boletaAnulada]) === String(v[2])) return;
-    sh.getRange(i + 2, c.doc + 1, 1, 3).setValues([v]);
-    cambio = true;
-  });
-  return cambio;
-}
-
-/**
- * Woo: el Envío cobrado está en la fila de un solo producto del pedido. Si escribes el Envío (costo) en la
- * fila de otro producto del mismo pedido, se mueve a esa fila (así la diferencia se calcula contra lo
- * que pagó el cliente). Devuelve true si movió algo.
- */
-function moverEnvioCostoWoo(esq, sh, rango) {
-  const c = esq.col;
-  const ultima = sh.getLastRow();
-  if (ultima < 2) return false;
-  const vals = sh.getRange(2, 1, ultima - 1, esq.n).getValues();
-  const desde = Math.max(rango.getRow(), 2) - 2, hasta = rango.getLastRow() - 2;
-  let movio = false;
-  for (let i = desde; i <= hasta && i < vals.length; i++) {
-    const f = vals[i];
-    if (!f[c.id] || f[c.cargoEnvio] === '' || num(f[c.envioCobrado]) > 0) continue;
-    const j = vals.findIndex(g => g[c.id] && String(g[c.pedido]) === String(f[c.pedido]) && num(g[c.envioCobrado]) > 0);
-    if (j < 0) continue; // pedido sin envío cobrado (envío gratis o retiro): el costo queda donde lo escribiste
-    sh.getRange(j + 2, c.cargoEnvio + 1).setValue(f[c.cargoEnvio]);
-    sh.getRange(i + 2, c.cargoEnvio + 1).setValue('');
-    vals[j][c.cargoEnvio] = f[c.cargoEnvio];
-    vals[i][c.cargoEnvio] = '';
-    movio = true;
-  }
-  return movio;
-}
-
-/** Si escribes Cargos o Bonificaciones a mano, Origen pasa a "Manual" y el script no los vuelve a cambiar.
- *  Si borras la bonificación, vuelve a calcularse sola en la próxima sincronización. */
-function marcarEnvioManual(esq, sh, rango) {
-  const fila = Math.max(rango.getRow(), 2);
-  const n = rango.getLastRow() - fila + 1;
-  if (n <= 0) return;
-  const vals = sh.getRange(fila, 1, n, esq.n).getValues();
-  const c = esq.col;
-  sh.getRange(fila, c.bonifOrigen + 1, n, 1).setValues(vals.map(f => {
-    if (!f[c.id]) return [f[c.bonifOrigen]];
-    if (f[c.bonif] === '' && f[c.cargoEnvio] === '') return [''];
-    return ['Manual'];
-  }));
-}
-
-/**
- * Vuelve a leer todas las ventas desde la fecha de inicio y recalcula cobros, cargos y
- * bonificaciones. Se conserva lo que escribiste a mano: costos, Notas, folios de Woo y
- * bonificaciones "Manual".
- */
-function resincronizarTodo() {
-  const ui = SpreadsheetApp.getUi();
-  const r = ui.alert('Resincronizar todo',
-    'Se volverán a leer todas las ventas desde la fecha de inicio y se recalcularán cargos y bonificaciones.\n' +
-    'Lo que escribiste a mano (costos, Notas, bonificaciones "Manual", folios de Woo) se mantiene.\n\n¿Continuar?',
-    ui.ButtonSet.YES_NO);
-  if (r !== ui.Button.YES) return;
-  const p = props();
-  p.deleteProperty('ML_ULTIMA');
-  p.deleteProperty('WC_ULTIMA');
-  p.deleteProperty('WC_CURSOR');
-  p.setProperty('FORZAR_DESDE', String(Date.now()));
-  sincronizar();
-}
-
-// ==================================================================
-//  RECUPERAR VENTAS WOOCOMMERCE
-// ==================================================================
-/**
- * 1) Recupera de inmediato las filas desde cualquier copia de la hoja que esté en esta planilla
- *    (ej. "Copia de Ventas Woo" traída desde el historial de versiones, o "Ventas Woo (anterior ...)"),
- *    incluido lo escrito a mano: Documento, Folio, Notas, Envío, Pérdida.
- * 2) Vuelve a descargar todos los pedidos de WooCommerce desde la fecha de inicio.
- */
-function recuperarVentasWoo() {
-  const ui = SpreadsheetApp.getUi();
-  const copias = hojasCopia(PLAT_WC);
-  const texto = 'Se volverán a descargar todos los pedidos de WooCommerce desde la fecha de inicio.\n\n' +
-    (copias.length
-      ? 'Lo escrito a mano (Documento, Folio, Notas, Envío, Pérdida) se recuperará desde: ' +
-        copias.map(h => '"' + h.getName() + '"').join(', ') + '.'
-      : 'No encontré ninguna copia antigua de "Ventas Woo" en esta planilla: los pedidos vuelven, pero lo ' +
-        'escrito a mano (Documento, Folio, Notas, Envío, Pérdida) no. Si quieres recuperarlo, primero trae una ' +
-        'copia de la hoja desde el historial de versiones y vuelve a usar esta opción.') +
-    '\n\n¿Continuar?';
-  if (ui.alert('Recuperar ventas WooCommerce', texto, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
-
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
-  try {
-    asegurarHojas();
-    const registros = combinarCopias(PLAT_WC, leerRegistros(PLAT_WC));
-    if (registros.length) reconstruir(PLAT_WC, registros);
-    const p = props();
-    p.deleteProperty('WC_ULTIMA');
-    p.deleteProperty('WC_CURSOR');
-  } finally {
-    lock.releaseLock();
-  }
-  sincronizarWoo();
-}
-
-/** Hojas de esta planilla que son copias de la hoja de ventas de una plataforma. */
-function hojasCopia(plat) {
-  const nombre = ESQ[plat].hoja;
-  return SpreadsheetApp.getActive().getSheets()
-    .filter(h => h.getName() !== nombre && h.getName().indexOf(nombre) >= 0);
-}
-
-/** Agrega las filas que faltan y completa lo escrito a mano desde las copias de la hoja. */
-function combinarCopias(plat, registros) {
-  const porId = new Map(registros.map(r => [r.id, r]));
-  const vacio = v => v === '' || v === null || v === undefined;
-  hojasCopia(plat).forEach(h => {
-    leerHojaAntigua(h, plat).forEach(c => {
-      if (!esFecha(c.fecha)) return;
-      const r = porId.get(c.id);
-      if (!r) { registros.push(c); porId.set(c.id, c); return; }
-      (CAMPOS_MANUALES[plat] || []).forEach(k => { if (vacio(r[k]) && !vacio(c[k])) r[k] = c[k]; });
-    });
-  });
-  return registros;
 }
 
 function crearContexto(registros) {
@@ -795,27 +444,32 @@ function crearContexto(registros) {
   return { regs: regs, envios: envios, pedidosTocados: new Set(), cachePagos: {}, prop: {}, orig: orig };
 }
 
+/**
+ * Vuelve a leer todas las ventas desde la fecha de inicio y recalcula cobros, cargos y bonificaciones.
+ * Se conserva lo que escribiste a mano.
+ */
+function resincronizarTodo() {
+  const ui = SpreadsheetApp.getUi();
+  const r = ui.alert('Resincronizar todo',
+    'Se volverán a leer todas las ventas desde la fecha de inicio y se recalcularán cargos y bonificaciones.\n' +
+    'Lo que escribiste a mano (costos, Situación, Notas, bonificaciones "Manual", folios) se mantiene.\n\n¿Continuar?',
+    ui.ButtonSet.YES_NO);
+  if (r !== ui.Button.YES) return;
+  const p = props();
+  ['ML_ULTIMA', 'WC_ULTIMA', 'WC_CURSOR'].forEach(k => p.deleteProperty(k));
+  p.setProperty('FORZAR_DESDE', String(Date.now()));
+  sincronizar();
+}
+
+
 // ==================================================================
 //  MERCADO LIBRE: CONFIGURACIÓN Y TOKENS
 // ==================================================================
-function mlConfigurar() {
-  const p = props();
-  const id = pedir('Mercado Libre (1/3)', 'Client ID (App ID) de tu aplicación:', p.getProperty('ML_CLIENT_ID'));
-  if (id === null) return;
-  const secret = pedir('Mercado Libre (2/3)', 'Client Secret (Clave secreta):', p.getProperty('ML_CLIENT_SECRET'), true);
-  if (secret === null) return;
-  const redirect = pedir('Mercado Libre (3/3)',
-    'Redirect URI, exactamente igual a la de tu app (si no la cambiaste, deja https://www.google.com):',
-    p.getProperty('ML_REDIRECT') || 'https://www.google.com');
-  if (redirect === null) return;
-  p.setProperties({ ML_CLIENT_ID: id, ML_CLIENT_SECRET: secret, ML_REDIRECT: redirect });
-  SpreadsheetApp.getUi().alert('Listo. Ahora usa "2. Conectar Mercado Libre".');
-}
 
 function mlConectar() {
   const p = props();
   const id = p.getProperty('ML_CLIENT_ID'), redirect = p.getProperty('ML_REDIRECT');
-  if (!id || !redirect) { SpreadsheetApp.getUi().alert('Primero completa "1. Configurar Mercado Libre".'); return; }
+  if (!id || !redirect) { SpreadsheetApp.getUi().alert('Primero completa Mercado Libre en "1. Configuración".'); return; }
   const url = ML_AUTH + '?response_type=code&client_id=' + encodeURIComponent(id) +
     '&redirect_uri=' + encodeURIComponent(redirect);
   const html =
@@ -1162,7 +816,9 @@ function mlCalcularCobros(ctx, t0) {
         f.cargoEnvio = calc.cargo;
         f.bonif = calc.bonif;
         f.bonifOrigen = esFlex ? (det.bruto ? 'Estimada' : 'Completar a mano') : '';
-        f.detalle = serializarCobro(det);
+        const nuevo = serializarCobro(det);
+        const sinHora = t => String(t || '').replace(/ \| t=\d+$/, '');
+        if (sinHora(nuevo) !== sinHora(f.detalle) || forzado) f.detalle = nuevo; // si no cambió nada, la fila queda igual
       } else {
         f.cargoEnvio = 0;
         f.bonif = 0;
@@ -1403,47 +1059,6 @@ function parsearDoc(nombre) {
 // ==================================================================
 //  WOOCOMMERCE
 // ==================================================================
-function wcConfigurar() {
-  const p = props();
-  const ui = SpreadsheetApp.getUi();
-  const url = pedir('WooCommerce (1/4)', 'Dirección de tu tienda (ej: https://mitienda.cl):', p.getProperty('WC_URL'));
-  if (url === null) return;
-  const key = pedir('WooCommerce (2/4)', 'Consumer key (empieza con ck_):', p.getProperty('WC_KEY'), true);
-  if (key === null) return;
-  const secret = pedir('WooCommerce (3/4)', 'Consumer secret (empieza con cs_):', p.getProperty('WC_SECRET'), true);
-  if (secret === null) return;
-  p.setProperties({ WC_URL: url.replace(/\/+$/, ''), WC_KEY: key, WC_SECRET: secret });
-  if (!wcPedirTasas()) return;
-  const res = UrlFetchApp.fetch(wcUrl({ per_page: 1 }), { muteHttpExceptions: true });
-  ui.alert(res.getResponseCode() === 200
-    ? 'Conexión con WooCommerce OK ✅'
-    : 'WooCommerce respondió ' + res.getResponseCode() + '. Revisa la dirección y las claves.\n\n' +
-      res.getContentText().slice(0, 300));
-}
-
-/** Comisiones por medio de pago. Transferencia directa siempre es 0%. */
-function wcPedirTasas() {
-  const p = props();
-  const flow = pedir('Comisiones WooCommerce (1/4)', 'Flow: comisión en % SIN IVA (ej: 3):', p.getProperty('WC_PCT_FLOW') || '3');
-  if (flow === null) return false;
-  const iva = pedir('Comisiones WooCommerce (2/4)', '¿Sumar IVA (19%) a la comisión de Flow? Escribe si o no:',
-    p.getProperty('WC_FLOW_IVA') === '0' ? 'no' : 'si');
-  if (iva === null) return false;
-  const mp = pedir('Comisiones WooCommerce (3/4)',
-    'Mercado Pago: se lee la comisión real de cada pago. Este % se usa solo si no se puede leer (ej: 3.8):',
-    p.getProperty('WC_PCT_MP') || '3.8');
-  if (mp === null) return false;
-  const otro = pedir('Comisiones WooCommerce (4/4)', 'Otros medios de pago, en % (0 si no aplica):', p.getProperty('WC_PCT_OTRO') || '0');
-  if (otro === null) return false;
-  const n = t => String(Math.abs(Number(String(t).replace(',', '.'))) || 0);
-  p.setProperties({ WC_PCT_FLOW: n(flow), WC_PCT_MP: n(mp), WC_PCT_OTRO: n(otro),
-    WC_FLOW_IVA: /^n/i.test(String(iva).trim()) ? '0' : '1' });
-  return true;
-}
-
-function configurarComisionesWoo() {
-  if (wcPedirTasas()) SpreadsheetApp.getUi().alert('Listo. Se aplican desde la próxima sincronización.');
-}
 
 function wcTasas() {
   const p = props();
@@ -1708,7 +1323,7 @@ function wcAplicarDocumentos(o, ids, ctx, nuevas) {
 function wcTraerDocumentos() {
   const ui = SpreadsheetApp.getUi();
   if (!props().getProperty('WC_URL') || !props().getProperty('WC_KEY')) {
-    ui.alert('Primero usa "3. Configurar WooCommerce".');
+    ui.alert('Primero completa WooCommerce en "1. Configuración".');
     return;
   }
   const r = ui.alert('Traer boletas y facturas de WooCommerce',
@@ -1769,10 +1384,10 @@ function wcIdsPagoMP(o) {
 // ==================================================================
 //  DEVOLUCIONES Y CANCELACIONES
 // ==================================================================
-/** true si la Situación dice CANCELACIÓN / DEVOLUCIÓN (o una marca antigua). */
+/** true si la Situación dice CANCELACIÓN / DEVOLUCIÓN (o una marca de versiones anteriores). */
 function esMarcaAnulada(texto) {
   const t = String(texto || '').toUpperCase();
-  return [MARCA_ANULADA, MARCA_CAN, MARCA_DEV].some(m => t.indexOf(m.toUpperCase()) >= 0);
+  return [MARCA_ANULADA].concat(MARCAS_ANTIGUAS).some(m => t.indexOf(m.toUpperCase()) >= 0);
 }
 
 /** true si la Situación de la fila incluye esa marca. */
@@ -1797,13 +1412,45 @@ function esAnulacionDeAPI(r) {
 function esReembolsoParcial(r) { return String(r.estado || '') === 'Reembolso parcial'; }
 
 /**
- * Separa el texto de la antigua columna Notas (v4 y anteriores):
+ * Una venta cancelada o devuelta se queda en su fila, en rojo, con Costo total y Ganancia en 0.
+ * Si la cancelación la informó ML/Woo, Situación queda en CANCELACIÓN / DEVOLUCIÓN.
+ * Si la marcaste tú, queda la fecha en que la marcaste.
+ */
+function aplicarAnulaciones(registros) {
+  registros.forEach(r => {
+    const sit = String(r.situacion || '');
+    const antigua = MARCAS_ANTIGUAS.find(m => sit.toUpperCase().indexOf(m) >= 0);
+    if (antigua) r.situacion = sit.replace(new RegExp(antigua, 'i'), MARCA_ANULADA);
+    const tipo = tipoAnulacion(r);
+    r.tipo = tipo || 'VENTA';
+    if (tipo) {
+      if (!esAnulacionDeAPI(r)) {
+        if (!esFecha(r.anulFecha)) r.anulFecha = new Date();
+        if (!r.anulMotivo) r.anulMotivo = MOTIVO_MANUAL;
+      } else {
+        if (r.anulMotivo === MOTIVO_MANUAL) {
+          r.anulFecha = ''; // la informó ML/Woo: se completa con el dato real en la próxima sincronización
+          r.anulMotivo = '';
+        }
+        if (!esMarcaAnulada(r.situacion)) r.situacion = MARCA_ANULADA;
+        r.estado = ESTADO_ANULADA;
+      }
+      r.anulMotivo = traducirMotivo(r.anulMotivo);
+    } else if (!esReembolsoParcial(r)) {
+      r.anulFecha = '';
+      r.anulMotivo = '';
+    }
+  });
+}
+
+/**
+ * Separa el texto de la antigua columna Notas (v4 y anteriores, al importar):
  * - las marcas (CANCELACIÓN / DEVOLUCIÓN, CLIENTE QUIERE FACTURA, CAMBIO DE PRODUCTO) van a Situación;
  * - lo que escribía el script ("Reembolso parcial $5980", "NC 901") va al detalle del reembolso;
  * - todo lo demás queda en Notas, tal cual.
  */
 function separarNotas(texto) {
-  const marcas = [[MARCA_ANULADA, MARCA_ANULADA], [MARCA_CAN, MARCA_ANULADA], [MARCA_DEV, MARCA_ANULADA],
+  const marcas = [[MARCA_ANULADA, MARCA_ANULADA], [MARCAS_ANTIGUAS[1], MARCA_ANULADA], [MARCAS_ANTIGUAS[0], MARCA_ANULADA],
     [MARCA_CAMBIO, MARCA_CAMBIO], [MARCA_FACTURA, MARCA_FACTURA]];
   const sit = [], notas = [], detalle = [];
   String(texto || '').split(/\s+·\s+/).map(p => p.trim()).filter(Boolean).forEach(p => {
@@ -1824,68 +1471,77 @@ function separarNotas(texto) {
   return { situacion: sit.join(' · '), notas: notas.join(' · '), detalle: detalle.join(' · ') };
 }
 
+// ==================================================================
+//  GANANCIA
+// ==================================================================
+/** Costo total y ganancia (los calcula el script: no hay fórmulas en la hoja). */
+function calcularFila(r) {
+  const perdida = Math.abs(num(r.perdida));
+  // canceladas y devueltas: no suman costo ni venta; solo cuenta la pérdida que anotes
+  if (r.tipo && r.tipo !== 'VENTA') return { costoT: 0, ganancia: perdida ? -perdida : 0 };
+  const tieneCosto = r.costoU !== '' && r.costoU !== null && r.costoU !== undefined && !isNaN(Number(r.costoU));
+  const costoT = tieneCosto ? num(r.cant) * Number(r.costoU) : '';
+  const ganancia = num(r.venta) - num(r.comision) - envioQueCuesta(r) + num(r.bonif) - num(costoT) - perdida;
+  return { costoT: costoT, ganancia: Math.round(ganancia) };
+}
+
 /**
- * Una venta cancelada o devuelta se queda en una sola fila, en rojo, con sus montos a la vista
- * pero con Costo total y Ganancia en 0 (no suma a la ganancia del mes).
- * Si la cancelación la informó ML/Woo, Situación queda en CANCELACIÓN / DEVOLUCIÓN.
- * También limpia las filas rojas duplicadas de versiones anteriores.
+ * Lo que el envío le resta a la ganancia de una venta.
+ * - Mercado Libre: los Cargos envío (salen del cobro real; las bonificaciones se suman aparte).
+ * - WooCommerce: lo que paga el cliente por el envío es del courier, así que no es ganancia.
+ *   Solo cuenta la diferencia cuando escribes el Envío (costo). Vacío = el envío no afecta.
  */
-function aplicarAnulaciones(registros) {
-  const porId = new Map(registros.map(r => [r.id, r]));
-  const salida = [];
-  registros.forEach(r => {
-    const m = String(r.id).match(/^(.*)-(DEV|CAN|REF)$/);
-    if (m) {
-      // fila roja antigua: se elimina y su marca pasa a la venta original
-      const base = porId.get(m[1]);
-      if (base && !esAnulada(base) && m[2] !== 'REF') base.situacion = MARCA_ANULADA;
-      return;
-    }
-    salida.push(r);
-  });
-  salida.forEach(r => {
-    // marcas antiguas ("CLIENTE CANCELÓ", "CLIENTE DEVOLUCIÓN") → la actual
-    const sit = String(r.situacion || '');
-    const antigua = [MARCA_CAN, MARCA_DEV].find(m => sit.toUpperCase().indexOf(m) >= 0);
-    if (antigua) r.situacion = sit.replace(new RegExp(antigua, 'i'), MARCA_ANULADA);
-    const tipo = tipoAnulacion(r);
-    r.tipo = tipo || 'VENTA';
-    if (tipo) {
-      // fecha y motivo: los entrega ML/Woo; si la marcaste tú, queda la fecha en que la marcaste
-      if (!esAnulacionDeAPI(r)) {
-        if (!esFecha(r.anulFecha)) r.anulFecha = new Date();
-        if (!r.anulMotivo) r.anulMotivo = MOTIVO_MANUAL;
-      } else {
-        if (r.anulMotivo === MOTIVO_MANUAL) {
-          r.anulFecha = ''; // la informó ML/Woo: se completa con el dato real en la próxima sincronización
-          r.anulMotivo = '';
-        }
-        if (!esMarcaAnulada(r.situacion)) r.situacion = MARCA_ANULADA;
-        r.estado = ESTADO_ANULADA;
-      }
-      r.anulMotivo = traducirMotivo(r.anulMotivo);
-    } else if (!esReembolsoParcial(r)) {
-      r.anulFecha = '';
-      r.anulMotivo = '';
-    }
-  });
-  registros.length = 0;
-  salida.forEach(r => registros.push(r));
+function envioQueCuesta(r) {
+  const esWoo = r.plat === PLAT_WC || Object.prototype.hasOwnProperty.call(r, 'envioCobrado');
+  if (!esWoo) return num(r.cargoEnvio);
+  if (r.cargoEnvio === '' || r.cargoEnvio === null || r.cargoEnvio === undefined) return 0;
+  return num(r.cargoEnvio) - num(r.envioCobrado);
 }
 
 // ==================================================================
-//  COSTOS
+//  HISTORIAL DE COSTOS
 // ==================================================================
-function leerHistorial() {
+// A Plataforma | B SKU / ID | C Producto | D Costo unitario | E Vigente desde | F Estado | G Origen | H Actualizado el
+// I Grupo (oculta: filas alternadas por producto, la leen las reglas de color)
+const HC = { PLAT: 1, LLAVE: 2, PRODUCTO: 3, COSTO: 4, DESDE: 5, ESTADO: 6, ORIGEN: 7, FECHA: 8, GRUPO: 9 };
+const HIST_COLS = 9;
+const HIST_VISIBLES = 8;
+const HIST_ENCABEZADOS = ['Plataforma', 'SKU / ID', 'Producto (referencia)', 'Costo unitario', 'Vigente desde',
+  'Estado', 'Origen del costo', 'Actualizado el', 'Grupo'];
+const VIGENTE_TODAS = 'Todas las ventas';
+const ORIGEN_PMP = 'PMP planilla de costos';
+const ORIGEN_PACK = 'Costo pack · planilla de costos';
+const ORIGEN_MANO = 'Escrito a mano';
+const PLATS_HISTORIAL = [PLAT_ML, PLAT_WC];
+const ORDEN_PLATAFORMA = { 'Mercado Libre': 0, 'WooCommerce': 1 };
+const HIST_COLOR = {
+  fondo: ['#ffffff', '#f3f6f9'], costo: ['#eef7f0', '#dcefe2'], rojo: '#f4c7c3', rojoTxt: '#a50e0e',
+  anterior: '#f1f3f4', anteriorTxt: '#9aa0a6', vigente: '#137333', mano: '#1967d2', programado: '#1967d2',
+  gris: '#80868b', plataforma: { 'Mercado Libre': '#fce5cd', 'WooCommerce': '#d9d2e9' },
+  grupo: { producto: '#37474f', costo: '#137333', origen: '#1a73e8' }
+};
+
+/** Lee el Historial: {sh, vals (como está en la hoja), filas (copia sin filas vacías), ultima}. */
+function leerHistorial_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_COSTOS);
+  const ultima = sh ? sh.getLastRow() : 0;
+  const vals = ultima >= 2 ? reintentar_(() => sh.getRange(2, 1, ultima - 1, HIST_COLS).getValues()) : [];
+  const filas = vals.filter(f => String(f[0]).trim() || String(f[1]).trim() || String(f[2]).trim() || f[3] !== '')
+    .map(f => f.slice());
+  return { sh: sh, vals: vals, filas: filas, ultima: ultima };
+}
+
+const tieneCostoH_ = v => v !== '' && v !== null && v !== undefined && !isNaN(Number(v));
+const tDesde_ = f => (esFecha(f[HC.DESDE - 1]) ? f[HC.DESDE - 1].getTime() : 0);
+
+/** Costos por plataforma|SKU, ordenados por "Vigente desde" (0 = todas las ventas). */
+function mapaCostos_(filas) {
   const mapa = {};
-  if (!sh || sh.getLastRow() < 2) return mapa;
-  sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(f => {
+  filas.forEach(f => {
     const plat = String(f[0]).trim(), llave = String(f[1]).trim();
-    if (!plat || !llave || f[3] === '' || isNaN(Number(f[3]))) return;
-    const t = esFecha(f[4]) ? f[4].getTime() : 0; // sin fecha = aplica siempre
+    if (!plat || !llave || !tieneCostoH_(f[3])) return;
     const k = plat + '|' + llave;
-    (mapa[k] = mapa[k] || []).push({ t: t, costo: Math.abs(Number(f[3])) });
+    (mapa[k] = mapa[k] || []).push({ t: tDesde_(f), costo: Math.abs(Number(f[3])) });
   });
   Object.keys(mapa).forEach(k => mapa[k].sort((a, b) => a.t - b.t));
   return mapa;
@@ -1907,433 +1563,296 @@ function aplicarCostos(registros, mapa) {
   });
 }
 
-/** Agrega al Historial cada producto vendido que todavía no esté, con el costo vacío. */
-function agregarSkusNuevos(registros) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_COSTOS);
-  if (!sh) return;
-  const ultima = sh.getLastRow();
-  const existentes = new Set();
-  if (ultima >= 2) {
-    sh.getRange(2, 1, ultima - 1, 2).getValues()
-      .forEach(f => existentes.add(String(f[0]).trim() + '|' + String(f[1]).trim()));
-  }
-  const nuevas = [];
+/** Agrega al Historial (en memoria) cada producto vendido que todavía no esté, con el costo vacío. */
+/** Agrega al Historial los productos vendidos que no estaban. Devuelve cuántos agregó. */
+function agregarSkusNuevos_(filas, registros) {
+  let n = 0;
+  const existentes = new Set(filas.map(f => String(f[0]).trim() + '|' + String(f[1]).trim()));
   registros.forEach(r => {
     const llave = String(r.llave || '').trim();
-    if (r.tipo !== 'VENTA' || !llave) return;
+    if (r.tipo !== 'VENTA' || !llave || PLATS_HISTORIAL.indexOf(r.plat) < 0) return;
     const k = r.plat + '|' + llave;
     if (existentes.has(k)) return;
     existentes.add(k);
-    nuevas.push([r.plat, llave, r.producto, '', '']);
+    filas.push([r.plat, llave, r.producto, '', '', '', '', '', '']);
+    n++;
   });
-  if (!nuevas.length) return;
-  const inicio = Math.max(ultima, 1) + 1;
-  sh.getRange(inicio, 2, nuevas.length, 1).setNumberFormat('@');
-  sh.getRange(inicio, 1, nuevas.length, 5).setValues(nuevas);
-  pintarHistorial();
+  return n;
 }
 
 /**
- * Da formato al Historial (se llama cada vez que cambia):
- * - Estado de cada fila: Vigente (el costo que se usa hoy), Anterior (solo ventas antiguas, en gris),
- *   Falta costo (fila en rojo) o "Desde dd/mm/aaaa" si la fecha todavía no llega.
- * - Plataforma con su color, filas alternadas por producto, costo en verde y línea entre plataformas.
- * - "Vigente desde" vacío se muestra como "Todas las ventas".
+ * Deja el Historial (en memoria) listo para escribir: lo ordena (si `ordenar`), y calcula Estado,
+ * "Vigente desde" ("Todas las ventas" si no tiene fecha) y el grupo (filas alternadas por producto).
  */
-function pintarHistorial() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_COSTOS);
-  if (!sh || sh.getLastRow() < 2) return;
-  const n = sh.getLastRow() - 1;
-  const vals = sh.getRange(2, 1, n, HIST_COLS).getValues();
+function procesarHistorial_(filas, ordenar) {
+  if (ordenar) {
+    filas.sort((a, b) => {
+      const pa = ORDEN_PLATAFORMA[String(a[0]).trim()], pb = ORDEN_PLATAFORMA[String(b[0]).trim()];
+      return ((pa === undefined ? 9 : pa) - (pb === undefined ? 9 : pb)) ||
+        String(a[2]).localeCompare(String(b[2])) || String(a[1]).localeCompare(String(b[1])) || (tDesde_(a) - tDesde_(b));
+    });
+  }
   const hoy = inicioDia(new Date()).getTime();
-  const tz = zona();
-  const tieneCosto = v => v !== '' && v !== null && !isNaN(Number(v));
-  const tDe = f => (esFecha(f[HC.DESDE - 1]) ? f[HC.DESDE - 1].getTime() : 0);
-  const fmt = t => Utilities.formatDate(new Date(t), tz, 'dd/MM/yyyy');
-
-  // Estado por producto (misma regla que buscarCosto: gana la última fila con fecha <= hoy)
-  const estado = vals.map(() => '');
+  const fmt = t => Utilities.formatDate(new Date(t), zona(), 'dd/MM/yyyy');
   const grupos = {};
-  vals.forEach((f, i) => {
+  filas.forEach((f, i) => {
     const llave = String(f[HC.LLAVE - 1]).trim();
-    if (!llave) return;
+    if (!llave) { f[HC.ESTADO - 1] = ''; return; }
     const k = String(f[HC.PLAT - 1]).trim() + '|' + llave;
     (grupos[k] = grupos[k] || []).push(i);
   });
+  // Estado por producto (misma regla que buscarCosto: gana la última fila con fecha <= hoy)
   Object.keys(grupos).forEach(k => {
     const idx = grupos[k];
-    const con = idx.filter(i => tieneCosto(vals[i][HC.COSTO - 1])).sort((a, b) => tDe(vals[a]) - tDe(vals[b]));
-    idx.forEach(i => { if (!tieneCosto(vals[i][HC.COSTO - 1])) estado[i] = con.length ? 'Vacía (no se usa)' : 'Falta costo'; });
+    const con = idx.filter(i => tieneCostoH_(filas[i][HC.COSTO - 1])).sort((a, b) => tDesde_(filas[a]) - tDesde_(filas[b]));
+    idx.forEach(i => { if (!tieneCostoH_(filas[i][HC.COSTO - 1])) filas[i][HC.ESTADO - 1] = con.length ? 'Vacía (no se usa)' : 'Falta costo'; });
     if (!con.length) return;
     let vig = 0;
-    con.forEach((i, j) => { if (tDe(vals[i]) <= hoy) vig = j; });
+    con.forEach((i, j) => { if (tDesde_(filas[i]) <= hoy) vig = j; });
     con.forEach((i, j) => {
-      if (j === vig) { estado[i] = 'Vigente'; return; }
-      if (j > vig) { estado[i] = 'Desde ' + fmt(tDe(vals[i])); return; }
-      const sig = tDe(vals[con[j + 1]]);
-      estado[i] = sig > tDe(vals[i]) ? 'Anterior · hasta ' + fmt(sig - 864e5) : 'Anterior (reemplazado)';
+      if (j === vig) { filas[i][HC.ESTADO - 1] = 'Vigente'; return; }
+      if (j > vig) { filas[i][HC.ESTADO - 1] = 'Desde ' + fmt(tDesde_(filas[i])); return; }
+      const sig = tDesde_(filas[con[j + 1]]);
+      filas[i][HC.ESTADO - 1] = sig > tDesde_(filas[i]) ? 'Anterior · hasta ' + fmt(sig - 864e5) : 'Anterior (reemplazado)';
     });
   });
-
-  const fondos = [], colores = [], pesos = [], estilos = [], desde = [];
-  let banda = 0, antes = null, platAntes = null;
-  const cortes = [];
-  vals.forEach((f, i) => {
-    const plat = String(f[HC.PLAT - 1]).trim();
-    const k = plat + '|' + String(f[HC.LLAVE - 1]).trim();
-    if (plat !== platAntes) { if (i > 0) cortes.push(i + 2); banda = 0; platAntes = plat; antes = k; }
-    else if (k !== antes) { banda++; antes = k; }
-    const z = banda % 2;
-    const st = estado[i];
-    const fila = Array(HIST_COLS).fill(HIST_COLOR.fondo[z]);
-    const color = Array(HIST_COLS).fill('#202124');
-    const peso = Array(HIST_COLS).fill('normal');
-    const estilo = Array(HIST_COLS).fill('normal');
-    fila[HC.COSTO - 1] = HIST_COLOR.costo[z];
-    color[HC.FECHA - 1] = HIST_COLOR.gris;
-    peso[HC.LLAVE - 1] = 'bold';
-    const origen = String(f[HC.ORIGEN - 1]);
-    color[HC.ORIGEN - 1] = origen.indexOf('PMP') === 0 || origen.indexOf('Costo pack') === 0 ? HIST_COLOR.vigente
-      : (origen.indexOf(ORIGEN_MANO) === 0 ? HIST_COLOR.mano : HIST_COLOR.directas);
-    if (st === 'Falta costo') {
-      for (let c = 1; c < HIST_COLS; c++) { fila[c] = HIST_COLOR.rojo; color[c] = HIST_COLOR.rojoTxt; }
-      peso[HC.ESTADO - 1] = 'bold';
-    } else if (st.indexOf('Anterior') === 0 || st.indexOf('Vacía') === 0) {
-      for (let c = 1; c < HIST_COLS; c++) { fila[c] = HIST_COLOR.anterior; color[c] = HIST_COLOR.anteriorTxt; estilo[c] = 'italic'; }
-      peso[HC.LLAVE - 1] = 'normal';
-    } else if (st === 'Vigente') {
-      peso[HC.COSTO - 1] = 'bold';
-      peso[HC.ESTADO - 1] = 'bold';
-      color[HC.ESTADO - 1] = HIST_COLOR.vigente;
-    } else if (st) {
-      color[HC.ESTADO - 1] = HIST_COLOR.programado;
-    }
-    // Plataforma: siempre con su color
-    fila[HC.PLAT - 1] = COLOR_PLATAFORMA[plat] || '#ffffff';
-    color[HC.PLAT - 1] = '#202124';
-    peso[HC.PLAT - 1] = 'bold';
-    estilo[HC.PLAT - 1] = 'normal';
-    // "Vigente desde" vacío → "Todas las ventas"
-    let d = f[HC.DESDE - 1];
-    if (String(f[HC.LLAVE - 1]).trim() && !esFecha(d)) d = VIGENTE_TODAS;
-    if (d === VIGENTE_TODAS && st === 'Vigente') estilo[HC.DESDE - 1] = 'italic';
-    desde.push([d]);
-    fondos.push(fila); colores.push(color); pesos.push(peso); estilos.push(estilo);
-  });
-
-  const rango = sh.getRange(2, 1, n, HIST_COLS);
-  rango.setBackgrounds(fondos).setFontColors(colores).setFontWeights(pesos).setFontStyles(estilos);
-  sh.getRange(2, HC.ESTADO, n, 1).setValues(estado.map(x => [x]));
-  if (desde.some((x, i) => x[0] !== vals[i][HC.DESDE - 1])) sh.getRange(2, HC.DESDE, n, 1).setValues(desde);
-
-  // Divisiones: líneas suaves entre columnas, marcadas entre grupos y entre plataformas
-  const BS = SpreadsheetApp.BorderStyle;
-  const max = Math.min(sh.getMaxRows(), n + 101); // las filas usadas y un margen (no toda la hoja)
-  sh.getRange(1, 1, max, HIST_COLS).setBorder(false, false, false, false, false, false);
-  sh.getRange(1, 1, n + 1, HIST_COLS).setBorder(null, null, true, null, true, null, HIST_COLOR.bordeSuave, BS.SOLID);
-  [HC.COSTO, HC.ORIGEN].forEach(c => sh.getRange(1, c, n + 1, 1).setBorder(null, true, null, null, null, null, HIST_COLOR.borde, BS.SOLID_MEDIUM));
-  sh.getRange(1, HIST_COLS, n + 1, 1).setBorder(null, null, null, true, null, null, HIST_COLOR.borde, BS.SOLID_MEDIUM);
-  sh.getRange(1, 1, 1, HIST_COLS).setBorder(null, null, true, null, null, null, HIST_COLOR.borde, BS.SOLID_MEDIUM);
-  cortes.forEach(r => sh.getRange(r, 1, 1, HIST_COLS).setBorder(true, null, null, null, null, null, '#3c4043', BS.SOLID_MEDIUM));
-  props().setProperty('HIST_PINTADO', Utilities.formatDate(new Date(), zona(), 'yyyy-MM-dd'));
-}
-
-/** Si escribes un costo directo en el Historial, queda como "Escrito a mano" con la fecha de hoy. */
-function marcarEdicionHistorial_(rango) {
-  if (rango.getColumn() > HC.COSTO || rango.getLastColumn() < HC.COSTO) return;
-  const sh = rango.getSheet();
-  const f1 = Math.max(rango.getRow(), 2);
-  const nf = rango.getLastRow() - f1 + 1;
-  if (nf <= 0) return;
-  const costos = sh.getRange(f1, HC.COSTO, nf, 1).getValues();
-  const ahora = new Date();
-  sh.getRange(f1, HC.ORIGEN, nf, 2).setValues(costos.map(c => (c[0] === '' ? ['', ''] : [ORIGEN_MANO, ahora])));
-}
-
-/**
- * Ordena el Historial: primero Mercado Libre, luego WooCommerce y al final Ventas directas;
- * dentro de cada una por producto y fecha. Los costos de Ventas directas se mantienen aparte
- * (los escribes tú y no se conectan con la planilla de costos).
- */
-function ordenarHistorial() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_COSTOS);
-  if (!sh || sh.getLastRow() < 2) return;
-  const n = sh.getLastRow() - 1;
-  let filas = sh.getRange(2, 1, n, HIST_COLS).getValues()
-    .filter(f => String(f[0]).trim() || String(f[1]).trim() || String(f[2]).trim() || f[3] !== '');
-
-  filas.sort((a, b) => {
-    const pa = ORDEN_PLATAFORMA[String(a[0]).trim()], pb = ORDEN_PLATAFORMA[String(b[0]).trim()];
-    return ((pa === undefined ? 9 : pa) - (pb === undefined ? 9 : pb)) ||
-      String(a[2]).localeCompare(String(b[2])) ||
-      ((esFecha(a[4]) ? a[4].getTime() : 0) - (esFecha(b[4]) ? b[4].getTime() : 0));
-  });
-  if (!filas.length) return;
-  const igual = filas.length === n && JSON.stringify(filas) === JSON.stringify(sh.getRange(2, 1, n, HIST_COLS).getValues());
-  if (igual) {
-    // ya está ordenado: solo se repinta una vez al día (el Estado "Vigente" / "Desde" depende de la fecha)
-    if (props().getProperty('HIST_PINTADO') !== Utilities.formatDate(new Date(), zona(), 'yyyy-MM-dd')) pintarHistorial();
-    return;
-  }
-  // primero se escribe encima y después se limpia lo que sobra (nunca se deja el Historial vacío)
-  sh.getRange(2, 2, filas.length, 1).setNumberFormat('@');
-  sh.getRange(2, 1, filas.length, HIST_COLS).setValues(filas.map(f => [f[0], String(f[1])].concat(f.slice(2))));
-  if (filas.length < n) sh.getRange(2 + filas.length, 1, n - filas.length, HIST_COLS).clearContent();
-  pintarHistorial();
-}
-
-/** Cuando escribes un costo en una hoja de ventas, se guarda en el Historial. */
-function aprenderCostos(plat, hoja, rango) {
-  const esq = ESQ[plat];
-  const hist = SpreadsheetApp.getActive().getSheetByName(HOJA_COSTOS);
-  const mapa = leerHistorial();
-  const filas = hoja.getRange(rango.getRow(), 1, rango.getNumRows(), esq.n).getValues();
-  const nuevas = [];
-  const vacias = {};
-  if (hist.getLastRow() >= 2) {
-    hist.getRange(2, 1, hist.getLastRow() - 1, 4).getValues().forEach((f, i) => {
-      const k = String(f[0]).trim() + '|' + String(f[1]).trim();
-      if (f[3] === '' && !(k in vacias)) vacias[k] = i + 2;
-    });
-  }
+  let grupo = 0, antes = null;
   filas.forEach(f => {
+    const k = String(f[HC.PLAT - 1]).trim() + '|' + String(f[HC.LLAVE - 1]).trim();
+    if (antes !== null && k !== antes) grupo++;
+    antes = k;
+    f[HC.GRUPO - 1] = grupo % 2;
+    if (String(f[HC.LLAVE - 1]).trim() && !esFecha(f[HC.DESDE - 1])) f[HC.DESDE - 1] = VIGENTE_TODAS;
+    while (f.length < HIST_COLS) f.push('');
+  });
+  return filas;
+}
+
+/** Escribe el Historial solo si cambió (valores; los colores son reglas de la hoja). */
+function escribirHistorial_(hist, filas) {
+  const sh = hist.sh;
+  const N = filas.length;
+  const iguales = N === hist.vals.length && filas.every((f, i) => filaIgual_(f, hist.vals[i]));
+  if (iguales) return false;
+  if (N) {
+    asegurarFilasHoja_(sh, N + 2, () => formatoHistorial_(sh));
+    reintentar_(() => sh.getRange(2, 1, N, HIST_COLS).setValues(filas.map(f => f.slice(0, HIST_COLS))));
+  }
+  if (hist.ultima > N + 1) reintentar_(() => sh.getRange(N + 2, 1, hist.ultima - N - 1, HIST_COLS).clearContent());
+  hist.vals = filas.map(f => f.slice(0, HIST_COLS));
+  hist.ultima = N + 1;
+  return true;
+}
+
+/** Si escribes un costo directo en el Historial: queda "Escrito a mano" con la fecha de hoy, y se recalcula todo. */
+function alEditarHistorial_(rango) {
+  const sh = rango.getSheet();
+  if (rango.getLastRow() < 2) return;
+  if (rango.getColumn() <= HC.COSTO && rango.getLastColumn() >= HC.COSTO) {
+    const f1 = Math.max(rango.getRow(), 2);
+    const nf = rango.getLastRow() - f1 + 1;
+    const costos = sh.getRange(f1, HC.COSTO, nf, 1).getValues();
+    const ahora = new Date();
+    sh.getRange(f1, HC.ORIGEN, nf, 2).setValues(costos.map(c => (c[0] === '' ? ['', ''] : [ORIGEN_MANO, ahora])));
+  }
+  const hist = leerHistorial_();
+  procesarHistorial_(hist.filas, false); // sin reordenar mientras escribes
+  escribirHistorial_(hist, hist.filas);
+  recalcularVentas_(mapaCostos_(hist.filas));
+  construirResumen_();
+}
+
+/** Cuando escribes un Costo unit. en una hoja de ventas, se guarda en el Historial. */
+function aprenderCostos_(plat, filasEditadas) {
+  const esq = ESQ[plat];
+  const hist = leerHistorial_();
+  const filas = hist.filas;
+  const mapa = mapaCostos_(filas);
+  filasEditadas.forEach(f => {
     const costo = f[esq.col.costoU];
-    if (!f[esq.col.id] || costo === '' || isNaN(Number(costo))) return;
+    if (!f[esq.col.id] || esBanda_(String(f[esq.col.id])) || costo === '' || isNaN(Number(costo))) return;
     // en un mes congelado el costo queda solo en esa venta (no cambia el Historial ni otras ventas)
     if (esFecha(f[esq.col.fecha]) && estaCongelado(f[esq.col.fecha])) return;
     const llave = String(f[esq.col.llave]).trim();
     if (!llave) return;
     const valor = Math.abs(Number(costo));
     const k = plat + '|' + llave;
-    if (!mapa[k] && vacias[k]) {
-      // Primer costo del producto: se completa la fila existente (sin fecha = aplica siempre)
-      hist.getRange(vacias[k], 4).setValue(valor);
-      hist.getRange(vacias[k], HC.ORIGEN, 1, 2).setValues([[ORIGEN_MANO + ' (en ' + esq.hoja + ')', new Date()]]);
+    const origen = ORIGEN_MANO + ' (en ' + esq.hoja + ')';
+    if (!mapa[k]) {
+      // primer costo del producto: se completa su fila (sin fecha = aplica a todas las ventas)
+      const vacia = filas.find(h => String(h[0]).trim() + '|' + String(h[1]).trim() === k && !tieneCostoH_(h[3]));
+      if (vacia) { vacia[3] = valor; vacia[4] = ''; vacia[6] = origen; vacia[7] = new Date(); }
+      else filas.push([plat, llave, f[esq.col.producto], valor, '', '', origen, new Date(), '']);
       mapa[k] = [{ t: 0, costo: valor }];
-      delete vacias[k];
       return;
     }
     const fecha = esFecha(f[esq.col.fecha]) ? f[esq.col.fecha] : new Date();
-    const desde = mapa[k] ? inicioDia(fecha) : '';
-    const producto = String(f[esq.col.producto]).replace(/^CLIENTE (DEVOLUCIÓN|CANCELÓ)( \(parcial\))? — /, '');
-    nuevas.push([plat, llave, producto, valor, desde, '', ORIGEN_MANO + ' (en ' + esq.hoja + ')', new Date()]);
-    (mapa[k] = mapa[k] || []).push({ t: desde ? desde.getTime() : 0, costo: valor });
+    const desde = inicioDia(fecha);
+    if (buscarCosto(mapa, plat, llave, fecha) === valor) return; // ya era ese costo
+    const mismaFecha = filas.find(h => String(h[0]).trim() + '|' + String(h[1]).trim() === k && tDesde_(h) === desde.getTime());
+    if (mismaFecha) { mismaFecha[3] = valor; mismaFecha[6] = origen; mismaFecha[7] = new Date(); }
+    else filas.push([plat, llave, f[esq.col.producto], valor, desde, '', origen, new Date(), '']);
+    (mapa[k] = mapa[k] || []).push({ t: desde.getTime(), costo: valor });
+    mapa[k].sort((a, b) => a.t - b.t);
   });
-  if (nuevas.length) {
-    const ini = hist.getLastRow() + 1;
-    hist.getRange(ini, 2, nuevas.length, 1).setNumberFormat('@');
-    hist.getRange(ini, 1, nuevas.length, HIST_COLS).setValues(nuevas);
-  }
-  pintarHistorial();
+  procesarHistorial_(filas, true);
+  escribirHistorial_(hist, filas);
+  return mapaCostos_(filas);
 }
 
-function recalcularCostos() {
-  const mapa = leerHistorial();
-  [PLAT_ML, PLAT_WC].forEach(plat => {
-    const esq = ESQ[plat];
-    const sh = SpreadsheetApp.getActive().getSheetByName(esq.hoja);
-    if (!sh || sh.getLastRow() < 2) return;
-    const n = sh.getLastRow() - 1;
-    const vals = sh.getRange(2, 1, n, esq.n).getValues();
-    const c = esq.col;
-    const costos = vals.map(f => {
-      if (!f[c.id]) return [f[c.costoU]];
-      if (esFecha(f[c.fecha]) && estaCongelado(f[c.fecha])) return [f[c.costoU]]; // mes congelado
-      if (!String(f[c.llave]).trim()) return [''];
-      return [buscarCosto(mapa, plat, String(f[c.llave]), f[c.fecha])];
-    });
-    sh.getRange(2, c.costoU + 1, n, 1).setValues(costos);
-    sh.getRange(2, c.costoT + 1, n, 2).setValues(vals.map((f, i) => {
-      if (!f[c.id]) return [f[c.costoT], f[c.ganancia]];
-      const r = {};
-      esq.campos.forEach((campo, j) => { r[campo.k] = f[j]; });
-      r.costoU = costos[i][0];
+/**
+ * Vuelve a aplicar los costos del Historial a las hojas de ventas: solo escribe Costo unit., Costo total y
+ * Ganancia, y solo en las filas que cambiaron.
+ */
+function recalcularVentas_(mapa, plats) {
+  (plats || [PLAT_ML, PLAT_WC]).forEach(plat => {
+    const esq = ESQ[plat], c = esq.col;
+    const lect = leerVentas_(plat);
+    if (!lect.vals.length) return;
+    let primera = -1, ultima = -1;
+    const nuevos = lect.vals.map((f, i) => {
+      const actual = [f[c.costoU], f[c.costoT], f[c.ganancia]];
+      if (!lect.ids[i] || esBanda_(lect.ids[i])) return actual;
+      const r = filaARegistro_(esq, plat, f);
+      if (!esFecha(r.fecha)) return actual;
+      if (!estaCongelado(r.fecha)) r.costoU = r.llave ? buscarCosto(mapa, plat, r.llave, r.fecha) : '';
       const calc = calcularFila(r);
-      return [calc.costoT, calc.ganancia];
-    }));
-    const vecino = sh.getRange(2, c.venta + 1, n, 1).getBackgrounds();
-    sh.getRange(2, c.costoU + 1, n, 1).setBackgrounds(vals.map((f, i) =>
-      [(f[c.id] && f[c.tipo] === 'VENTA' && costos[i][0] === '') ? COLOR.amarillo : vecino[i][0]]));
-  });
-}
-
-// ==================================================================
-//  HOJAS DE VENTAS: LECTURA Y RECONSTRUCCIÓN
-// ==================================================================
-function leerRegistros(plat) {
-  const esq = ESQ[plat];
-  const sh = SpreadsheetApp.getActive().getSheetByName(esq.hoja);
-  if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, esq.n).getValues()
-    .filter(f => String(f[esq.col.id]).trim() !== '')
-    .map(f => {
-      const r = { plat: plat };
-      esq.campos.forEach((c, i) => {
-        if (c.formula || c.k === 'mes') return;
-        let v = f[i];
-        if (c.k === 'fecha') v = esFecha(v) ? v : new Date(v);
-        else if (c.f === 'fecha') v = esFecha(v) ? v : '';
-        else if (CAMPOS_NUM.indexOf(c.k) >= 0) v = (v === '' ? '' : num(v));
-        else if (c.k !== 'costoU') v = String(v);
-        r[c.k] = v;
-      });
-      if (!r.tipo) r.tipo = 'VENTA';
-      if (r.anulMotivo === 'Marcada a mano en Notas') r.anulMotivo = MOTIVO_MANUAL; // texto de la v4
-      return r;
+      const nuevo = [r.costoU, calc.costoT, calc.ganancia];
+      if (!filaIgual_(nuevo, actual)) { if (primera < 0) primera = i; ultima = i; }
+      return nuevo;
     });
+    if (primera < 0) return;
+    const bloque = nuevos.slice(primera, ultima + 1);
+    reintentar_(() => lect.sh.getRange(2 + primera, c.costoU + 1, bloque.length, 3).setValues(bloque));
+  });
 }
 
-/**
- * Escribe la hoja de ventas de una plataforma a partir de `registros`.
- * opciones.reemplazar: la hoja queda solo con estos registros (lo usa "Eliminar meses"); si no,
- * se agregan las filas que ya están en la hoja y no vienen en la lista (nunca se pierde una venta).
- */
-function reconstruir(plat, registros, orig, opciones) {
+// ==================================================================
+//  HOJAS DE VENTAS: LEER Y ESCRIBIR
+// ==================================================================
+// Cómo se escriben (para que Google no se agote):
+// - Los colores son reglas de la hoja que leen los valores y la columna oculta "Estilo": se crean una vez.
+// - Se compara lo que hay en la hoja con lo que debe quedar y se escribe solo lo distinto. Un pedido nuevo
+//   se agrega insertando sus filas donde van (arriba, bajo la banda de su mes) sin reescribir el resto.
+// - Si la hoja quedó desordenada o con filas sueltas, se reescribe completa (solo valores).
+
+function hojaVentas_(plat) { return SpreadsheetApp.getActive().getSheetByName(ESQ[plat].hoja); }
+function esBanda_(id) { return String(id).indexOf('MES-') === 0; }
+
+/** Lee una hoja de ventas: {sh, vals (filas tal cual), ids, regs (ventas), ultima}. */
+function leerVentas_(plat) {
   const esq = ESQ[plat];
-  const sh = SpreadsheetApp.getActive().getSheetByName(esq.hoja);
-  const tz = zona();
-  const c = esq.col;
-  const reemplazar = !!(opciones && opciones.reemplazar);
-
-  if (!reemplazar) unirConHoja(plat, registros, orig); // ninguna venta que ya esté en la hoja se pierde
-  aplicarAnulaciones(registros);
-  aplicarCostos(registros, leerHistorial());
-  registros.forEach(r => {
-    if (!r.cliente) r.cliente = SIN_NOMBRE;
-    // folio antiguo "29494 / NC 812": la NC pasa a Folio y la boleta a Boleta/Factura anulada
-    const nc = String(r.folio || '').match(/^(\d+) \/ NC (\d+)$/);
-    if (nc) {
-      if (!r.boletaAnulada) r.boletaAnulada = (r.doc && r.doc !== DOC_NC ? r.doc : 'Boleta') + ' ' + nc[1];
-      r.doc = DOC_NC;
-      r.folio = nc[2];
-    }
-    // texto antiguo "CLIENTE ... — producto" en Producto: se deja solo el producto
-    const m = String(r.producto).match(/^CLIENTE (?:DEVOLUCIÓN|CANCELÓ)(?: \(parcial\))? — (.*)$/);
-    if (m) r.producto = m[1];
+  const sh = hojaVentas_(plat);
+  const ultima = sh ? sh.getLastRow() : 0;
+  const vals = ultima >= 2 ? reintentar_(() => sh.getRange(2, 1, ultima - 1, esq.n).getValues()) : [];
+  const ids = vals.map(f => String(f[esq.col.id]).trim());
+  const regs = [];
+  vals.forEach((f, i) => {
+    if (!ids[i] || esBanda_(ids[i])) return;
+    const r = filaARegistro_(esq, plat, f);
+    if (esFecha(r.fecha)) regs.push(r);
   });
-  if (plat === PLAT_WC) {
-    // WooCommerce: Documento y Folio vienen de Kodkulla Facturas (o los escribes tú si el pedido no tiene
-    // documentos en la tienda); solo se limpian textos que ponían versiones anteriores del script
-    registros.forEach(r => { if (r.doc === 'Ingresado' || r.doc === 'Sin factura') r.doc = ''; });
-  }
+  return { sh: sh, vals: vals, ids: ids, regs: regs, ultima: ultima };
+}
 
+function filaARegistro_(esq, plat, f) {
+  const r = { plat: plat };
+  esq.campos.forEach((c, i) => {
+    if (c.calc || c.k === 'estilo') return;
+    let v = f[i];
+    if (c.k === 'fecha') v = esFecha(v) ? v : (v === '' || v === null || v === undefined ? null : new Date(v));
+    else if (c.f === 'fecha') v = esFecha(v) ? v : '';
+    else if (CAMPOS_NUM.indexOf(c.k) >= 0) v = (v === '' || v === null || v === undefined ? '' : num(v));
+    else if (c.k !== 'costoU') v = (v === null || v === undefined) ? '' : String(v);
+    r[c.k] = v;
+  });
+  r.tipo = tipoAnulacion(r) || 'VENTA';
+  return r;
+}
+
+function registroAFila_(esq, r, estilo) {
+  const calc = calcularFila(r);
+  return esq.campos.map(c => {
+    let v;
+    if (c.calc) v = calc[c.k];
+    else if (c.k === 'estilo') v = estilo;
+    else v = r[c.k];
+    return (v === undefined || v === null) ? '' : v;
+  });
+}
+
+/** Estilo de la fila (columna oculta): lo usan las reglas de color. */
+function estiloDe_(plat, r, par) {
+  if (r.tipo !== 'VENTA') return EST.ANULADA;
+  if (tieneSituacion(r, MARCA_CAMBIO)) return EST.CAMBIO;
+  if (plat === PLAT_WC && /recogida|retiro|pickup/i.test(String(r.modo || '')) && r.estado !== 'Completado') return EST.RETIRO;
+  return par ? EST.IMPAR : EST.PAR;
+}
+
+/** Lo más reciente arriba; los productos de un mismo pedido juntos. */
+function ordenarRegistros_(registros) {
   const seg = r => Math.floor(r.fecha.getTime() / 1000);
-  registros.sort((a, b) =>
-    (seg(b) - seg(a)) ||
-    String(a.pedido).localeCompare(String(b.pedido)) ||
-    ((ORDEN_TIPO[a.tipo] || 0) - (ORDEN_TIPO[b.tipo] || 0)) ||
-    a.id.localeCompare(b.id));
+  registros.sort((a, b) => (seg(b) - seg(a)) || String(a.pedido).localeCompare(String(b.pedido)) ||
+    String(a.id).localeCompare(String(b.id)));
+}
 
-  const llena = v => Array(esq.n).fill(v);
-  const valores = [], fondos = [], colores = [], pesos = [];
-  // Las filas se alternan blanco/gris por pedido: todos los productos de un mismo pedido
-  // (o pack de ML) comparten color, y el color cambia cuando empieza otro pedido.
-  let mesActual = null, grupoEnMes = -1, pedidoActual = null, docPedido = null;
+/** Las filas que debe tener la hoja, en orden, con una banda por mes: [{id, fila}]. */
+function filasDeseadas_(plat, registros) {
+  const esq = ESQ[plat];
+  ordenarRegistros_(registros);
+  // filas alternadas por pedido, contadas desde abajo dentro de cada mes: un pedido nuevo arriba (o uno
+  // atrasado al medio) no cambia el color de los demás meses
+  const par = new Map();
+  let grupo = -1, pedidoAnt = null, mesAnt = null;
+  for (let i = registros.length - 1; i >= 0; i--) {
+    const p = String(registros[i].pedido), m = claveMes(registros[i].fecha);
+    if (m !== mesAnt) { grupo = -1; mesAnt = m; pedidoAnt = null; }
+    if (p !== pedidoAnt) { grupo++; pedidoAnt = p; }
+    par.set(registros[i].id, grupo % 2);
+  }
+  const out = [];
+  let mes = null;
   registros.forEach(r => {
-    const clave = Utilities.formatDate(r.fecha, tz, 'yyyy-MM');
-    if (clave !== mesActual) {
-      mesActual = clave;
-      grupoEnMes = -1;
-      pedidoActual = null;
-      const fila = llena('');
-      // como texto (si no, Sheets lo convierte en fecha)
-      fila[0] = "'" + etiquetaMes(r.fecha, tz) + (estaCongelado(r.fecha) ? '   🔒 congelado' : '');
-      valores.push(fila);
-      fondos.push(llena(TEMA[plat].banda));
-      colores.push(llena(TEMA[plat].bandaTxt));
-      pesos.push(llena('bold'));
-    }
-    const n = valores.length + 2;
-    valores.push(registroAFila(esq, r, n, tz));
-    const roja = r.tipo !== 'VENTA';
-    const cambio = !roja && tieneSituacion(r, MARCA_CAMBIO);
-    let primeroDelPedido = false;
-    if (String(r.pedido) !== pedidoActual) {
-      pedidoActual = String(r.pedido); grupoEnMes++; primeroDelPedido = true;
-      docPedido = [String(r.doc || ''), String(r.folio || ''), String(r.boletaAnulada || '')];
-    }
-    const retiro = plat === PLAT_WC && !roja && !cambio &&
-      /recogida|retiro|pickup/i.test(String(r.modo || '')) && r.estado !== 'Completado';
-    const fondo = llena(roja ? COLOR.rojaFondo : (cambio ? COLOR_CAMBIO : (retiro ? COLOR_RETIRO : TEMA[plat].tintes[grupoEnMes % 2])));
-    if (!roja && (r.costoU === '' || r.costoU === null || r.costoU === undefined)) fondo[c.costoU] = COLOR.amarillo;
-    if (!roja && (r.doc === 'Sin factura' || (plat === PLAT_WC && !r.doc && !r.folio))) fondo[c.doc] = COLOR.naranjo;
-    const color = llena(roja ? COLOR.rojaTxt : (cambio ? COLOR_CAMBIO_TXT : '#000000'));
-    const peso = llena(roja ? 'bold' : 'normal');
-    // CLIENTE QUIERE FACTURA: Situación siempre en naranjo (para recordar por qué cambió el documento)
-    // y Documento/Folio también en naranjo mientras todavía no sea Factura
-    if (!roja && tieneSituacion(r, MARCA_FACTURA)) {
-      fondo[c.situacion] = COLOR_FACTURA;
-      if (r.doc !== 'Factura') { fondo[c.doc] = COLOR_FACTURA; fondo[c.folio] = COLOR_FACTURA; }
-    }
-    // REEMBOLSO PARCIAL: Situación en amarillo
-    if (!roja && tieneSituacion(r, SIT_PARCIAL)) fondo[c.situacion] = COLOR_PARCIAL;
-    // WooCommerce: retiro en local pendiente → toda la fila verde claro, Método envío y Estado en negrita
-    if (retiro) { peso[c.modo] = 'bold'; peso[c.estado] = 'bold'; }
-    // Nota de crédito: solo la celda Documento en rojo
-    if (String(r.doc) === DOC_NC) { fondo[c.doc] = COLOR_NC; color[c.doc] = COLOR_NC_TXT; peso[c.doc] = 'bold'; }
-    // Mismo documento que el primer producto del pedido: se muestra en gris claro (es repetido)
-    if (!primeroDelPedido && !roja && docPedido) {
-      [['doc', 0], ['folio', 1], ['boletaAnulada', 2]].forEach(([k, j]) => {
-        if (String(r[k] || '') && String(r[k] || '') === docPedido[j] && fondo[c[k]] !== COLOR_NC) color[c[k]] = '#b0b0b0';
-      });
-    }
-    fondos.push(fondo);
-    colores.push(color);
-    pesos.push(peso);
+    const k = claveMes(r.fecha);
+    if (k !== mes) { mes = k; out.push(filaBanda_(esq, k)); }
+    out.push({ id: r.id, fila: registroAFila_(esq, r, estiloDe_(plat, r, par.get(r.id))) });
   });
+  return out;
+}
 
-  // Escritura segura: primero se sobrescriben las filas y recién después se limpia lo que sobra
-  // abajo. Nunca se borra la hoja antes de escribir (si Google cortaba el script justo entre
-  // borrar y escribir, la hoja quedaba vacía).
-  if (!valores.length) {
-    if (reemplazar && sh.getMaxRows() > 1) {
-      const todo = sh.getRange(2, 1, sh.getMaxRows() - 1, esq.n);
-      todo.clear();
-      todo.clearDataValidations();
-    }
-    return;
-  }
-  const N = valores.length;
-  if (sh.getMaxRows() < N + 1) sh.insertRowsAfter(sh.getMaxRows(), N + 1 - sh.getMaxRows());
-  const rango = sh.getRange(2, 1, N, esq.n);
-  rango.clearDataValidations();
-  esq.campos.forEach((campo, i) => {
-    if (campo.f === 'texto') sh.getRange(2, i + 1, N, 1).setNumberFormat('@');
-  });
-  escribirConFormulas(sh, 2, valores);
-  const sobra = sh.getMaxRows() - (N + 1);
-  if (sobra > 0) {
-    const abajo = sh.getRange(N + 2, 1, sobra, esq.n);
-    abajo.clear();
-    abajo.clearDataValidations();
-  }
-  rango.setBackgrounds(fondos);
-  rango.setFontColors(colores);
-  rango.setFontWeights(pesos);
-  const formatos = { fecha: 'dd/MM/yyyy', mes: 'mmmm yyyy', entero: '0', dinero: FORMATO_DINERO };
-  esq.campos.forEach((campo, i) => {
-    if (formatos[campo.f]) sh.getRange(2, i + 1, N, 1).setNumberFormat(formatos[campo.f]);
-  });
-  sh.getRange(2, c.producto + 1, N, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sh.getRange(2, c.modo + 1, N, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  // Documento: Boleta, Factura o Nota de crédito (acepta otro texto)
-  sh.getRange(2, c.doc + 1, N, 1).setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList(plat === PLAT_ML ? OPCIONES_DOCUMENTO_ML : OPCIONES_DOCUMENTO, true)
-    .setAllowInvalid(true).build());
-  // Situación: desplegable con los estados (acepta otro texto). Notas: texto libre, sin desplegable.
-  sh.getRange(2, c.situacion + 1, N, 1).setDataValidation(
-    SpreadsheetApp.newDataValidation().requireValueInList(OPCIONES_SITUACION, true)
-      .setAllowInvalid(true).build());
-  sh.getRange(2, c.notas + 1, N, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+function filaBanda_(esq, clave) {
+  const fila = Array(esq.n).fill('');
+  // con apóstrofo: si no, Sheets convierte "DICIEMBRE 2026" en una fecha
+  fila[esq.col.fecha] = "'" + textoMes(clave) + (claveCongelada_(clave) ? '   🔒 congelado' : '');
+  fila[esq.col.id] = 'MES-' + clave;
+  fila[esq.col.estilo] = EST.BANDA;
+  return { id: 'MES-' + clave, fila: fila };
 }
 
 /**
- * Une la lista a escribir con lo que ya está en la hoja:
- * - una venta que está en la hoja y no viene en la lista se mantiene (nunca se pierden filas);
- * - si escribiste algo a mano mientras corría una sincronización, se respeta tu cambio.
+ * Escribe la hoja de ventas de una plataforma con `registros`. Antes vuelve a leer la hoja:
+ * - una venta que está en la hoja y no viene en la lista se mantiene (nunca se pierden filas),
+ *   salvo con opciones.reemplazar (lo usa "Eliminar meses");
+ * - si escribiste algo a mano mientras corría una sincronización, se respeta tu cambio (opciones.orig).
+ * opciones.mapa: costos del Historial (si no viene, se lee). Devuelve los registros escritos.
  */
-function unirConHoja(plat, registros, orig) {
-  const enHoja = leerRegistros(plat);
+function escribirVentas_(plat, registros, opciones) {
+  opciones = opciones || {};
+  const esq = ESQ[plat];
+  const actual = leerVentas_(plat);
+  if (!opciones.reemplazar) unirConHoja_(plat, registros, actual.regs, opciones.orig);
+  registros = registros.filter(r => esFecha(r.fecha));
+  aplicarAnulaciones(registros);
+  aplicarCostos(registros, opciones.mapa || mapaCostos_(leerHistorial_().filas));
+  registros.forEach(r => { if (!r.cliente) r.cliente = SIN_NOMBRE; });
+  const deseado = filasDeseadas_(plat, registros);
+  if (opciones.todo) reescribirVentas_(actual.sh, esq, plat, deseado, actual.ultima);
+  else aplicarFilas_(actual.sh, esq, plat, actual, deseado);
+  return registros;
+}
+
+/** Junta la lista a escribir con lo que ya está en la hoja (ver escribirVentas_). */
+function unirConHoja_(plat, registros, enHoja, orig) {
   if (!enHoja.length) return;
   const porId = new Map(registros.map(r => [r.id, r]));
   const manuales = CAMPOS_MANUALES[plat] || [];
@@ -2350,315 +1869,498 @@ function unirConHoja(plat, registros, orig) {
   });
 }
 
-/** Costo total y ganancia calculados por el script (sin fórmulas: así no dependen del idioma de la planilla). */
-function calcularFila(r) {
-  const perdida = Math.abs(num(r.perdida));
-  // canceladas y devueltas: no suman costo ni venta; solo cuenta la pérdida que anotes
-  if (r.tipo && r.tipo !== 'VENTA') return { costoT: 0, ganancia: perdida ? -perdida : 0 };
-  const tieneCosto = r.costoU !== '' && r.costoU !== null && r.costoU !== undefined && !isNaN(Number(r.costoU));
-  const costoT = tieneCosto ? num(r.cant) * Number(r.costoU) : '';
-  const ganancia = num(r.venta) - num(r.comision) - envioQueCuesta(r) + num(r.bonif) - num(costoT) - perdida;
-  return { costoT: costoT, ganancia: Math.round(ganancia) };
+/**
+ * Deja la hoja igual a `deseado` escribiendo lo mínimo:
+ * si las filas que ya estaban siguen en el mismo orden, inserta las nuevas donde van y escribe solo las
+ * filas nuevas o cambiadas; si no (se quitaron filas, o la hoja quedó desordenada), la reescribe completa.
+ */
+function aplicarFilas_(sh, esq, plat, actual, deseado) {
+  const N = deseado.length;
+  const pos = new Map();
+  let ordenado = actual.vals.length > 0;
+  actual.ids.forEach((id, i) => { if (!id || pos.has(id)) ordenado = false; else pos.set(id, i); });
+  if (ordenado) {
+    const quedan = new Set(deseado.map(d => d.id));
+    if (actual.ids.some(id => !quedan.has(id))) ordenado = false;
+  }
+  if (ordenado) {
+    let ult = -1;
+    for (const d of deseado) {
+      if (!pos.has(d.id)) continue;
+      if (pos.get(d.id) < ult) { ordenado = false; break; }
+      ult = pos.get(d.id);
+    }
+  }
+  if (!ordenado) return reescribirVentas_(sh, esq, plat, deseado, actual.ultima);
+
+  // 1) Filas nuevas: se insertan filas vacías donde van, de abajo hacia arriba
+  const bloques = [];
+  let nuevas = 0;
+  deseado.forEach(d => {
+    if (!pos.has(d.id)) { nuevas++; return; }
+    if (nuevas) { bloques.push({ antes: pos.get(d.id), n: nuevas }); nuevas = 0; }
+  });
+  const forzar = new Set();
+  for (let b = bloques.length - 1; b >= 0; b--) {
+    const antes = bloques[b].antes, n = bloques[b].n;
+    if (antes === 0) {
+      // arriba de todo: se insertan bajo la primera fila (así quedan dentro de las reglas de color)
+      // y esa primera fila se vuelve a escribir en su nueva posición
+      sh.insertRowsBefore(3, n);
+      forzar.add(actual.ids[0]);
+      formatoFilasVentas_(sh, esq, plat, 3, n);
+    } else {
+      sh.insertRowsBefore(2 + antes, n);
+      formatoFilasVentas_(sh, esq, plat, 2 + antes, n);
+    }
+  }
+  // las filas nuevas que van al final usan las filas vacías de abajo
+  asegurarFilasHoja_(sh, N + 2, () => formatoVentas_(sh, esq, plat));
+  // 2) Se escriben solo las filas nuevas y las que cambiaron
+  const sucias = [];
+  deseado.forEach((d, i) => {
+    if (!pos.has(d.id) || forzar.has(d.id) || !filaIgual_(d.fila, actual.vals[pos.get(d.id)])) sucias.push(i);
+  });
+  escribirBloques_(sh, esq.n, deseado, sucias);
+  return sucias.length;
+}
+
+/** Reescribe toda la hoja (solo valores) y limpia lo que sobra abajo. */
+function reescribirVentas_(sh, esq, plat, deseado, ultima) {
+  const N = deseado.length;
+  asegurarFilasHoja_(sh, N + 2, () => formatoVentas_(sh, esq, plat));
+  for (let i = 0; i < N; i += 2000) {
+    const filas = deseado.slice(i, i + 2000).map(d => d.fila);
+    reintentar_(() => sh.getRange(2 + i, 1, filas.length, esq.n).setValues(filas));
+  }
+  if (ultima > N + 1) reintentar_(() => sh.getRange(N + 2, 1, ultima - N - 1, esq.n).clearContent());
+  achicarHoja_(sh, N + 1);
+  return N;
+}
+
+/** Escribe las filas de `deseado` cuyos índices están en `idx`, en pocos bloques. */
+function escribirBloques_(sh, ncols, deseado, idx) {
+  if (!idx.length) return 0;
+  let bloques = [];
+  idx.forEach(i => {
+    const b = bloques[bloques.length - 1];
+    if (b && i - b.fin <= 3) b.fin = i; else bloques.push({ ini: i, fin: i });
+  });
+  if (bloques.length > 25) bloques = [{ ini: bloques[0].ini, fin: bloques[bloques.length - 1].fin }];
+  bloques.forEach(b => {
+    const filas = deseado.slice(b.ini, b.fin + 1).map(d => d.fila);
+    reintentar_(() => sh.getRange(2 + b.ini, 1, filas.length, ncols).setValues(filas));
+  });
+  return bloques.length;
+}
+
+/** true si dos filas tienen los mismos valores (fechas al segundo, números a 2 decimales, texto sin espacios). */
+function filaIgual_(a, b) {
+  if (!b) return false;
+  for (let i = 0; i < a.length; i++) if (normCelda_(a[i]) !== normCelda_(b[i])) return false;
+  return true;
+}
+
+function normCelda_(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return isFinite(v) ? String(Math.round(v * 100) / 100) : '';
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+  if (esFecha(v)) return 'D' + Math.round(v.getTime() / 1000);
+  let s = String(v);
+  if (s.charAt(0) === "'") s = s.slice(1);
+  s = s.trim();
+  if (/^-?\d{1,15}(\.\d+)?$/.test(s)) return String(Math.round(Number(s) * 100) / 100); // "123" = 123
+  return s;
+}
+
+/** Que la hoja tenga al menos `total` filas (con sus formatos y reglas de color). */
+function asegurarFilasHoja_(sh, total, reformatear) {
+  const max = sh.getMaxRows();
+  if (max >= total) return;
+  sh.insertRowsAfter(max, Math.max(total - max, FILAS_CRECER));
+  if (reformatear) reformatear();
+}
+
+/** Si sobran muchas filas vacías al final (por ejemplo, después de eliminar meses), se quitan. */
+function achicarHoja_(sh, ultimaUsada) {
+  const sobra = sh.getMaxRows() - ultimaUsada - FILAS_MARGEN;
+  if (sobra > FILAS_CRECER) sh.deleteRows(ultimaUsada + FILAS_MARGEN + 1, sobra);
 }
 
 /**
- * Lo que el envío le resta a la ganancia de una venta.
- * - Mercado Libre: los Cargos envío (salen del cobro real; las bonificaciones se suman aparte).
- * - WooCommerce: lo que paga el cliente por el envío se le paga al courier, así que no es ganancia.
- *   Solo cuenta la diferencia cuando escribes el Envío (costo): si te salió más caro que lo que pagó
- *   el cliente (ej. otro courier más rápido) resta la diferencia; si salió más barato, suma.
- *   Con Envío (costo) vacío, el envío no afecta la ganancia.
+ * Al editar Ventas ML o Ventas Woo: se recalculan solo las filas editadas (y las del mismo pedido),
+ * sin reescribir la hoja. Notas es texto libre: editarla no recalcula nada.
  */
-function envioQueCuesta(r) {
-  const esWoo = r.plat === PLAT_WC || Object.prototype.hasOwnProperty.call(r, 'envioCobrado');
-  if (!esWoo) return num(r.cargoEnvio);
-  if (r.cargoEnvio === '' || r.cargoEnvio === null || r.cargoEnvio === undefined) return 0;
-  return num(r.cargoEnvio) - num(r.envioCobrado);
+function alEditarVentas_(rango, sh, esq) {
+  const plat = platDeEsquema(esq), c = esq.col;
+  const c1 = rango.getColumn(), c2 = rango.getLastColumn();
+  const toca = k => (k in c) && c1 <= c[k] + 1 && c2 >= c[k] + 1;
+  if (c1 === c2 && toca('notas')) return;
+  const tocaCosto = toca('costoU'), tocaSit = toca('situacion');
+  const tocaDinero = CAMPOS_DINERO_EDITABLES.some(toca);
+  const tocaDoc = toca('doc') || toca('folio') || toca('boletaAnulada');
+  if (!tocaCosto && !tocaSit && !tocaDinero && !tocaDoc) return;
+  const ultima = sh.getLastRow();
+  const f1 = Math.max(rango.getRow(), 2), f2 = Math.min(rango.getLastRow(), ultima);
+  if (f2 < f1) return;
+  // los productos de un mismo pedido están juntos: basta leer las filas de alrededor
+  const w1 = Math.max(2, f1 - 40), w2 = Math.min(ultima, f2 + 40);
+  const vals = sh.getRange(w1, 1, w2 - w1 + 1, esq.n).getValues();
+  const antes = vals.map(f => f.slice());
+  const e1 = f1 - w1, e2 = f2 - w1;
+  const esVenta = f => { const id = String(f[c.id]).trim(); return !!id && !esBanda_(id); };
+
+  // Documento / Folio / Boleta-Factura anulada: se copian a los demás productos del mismo pedido
+  if (tocaDoc) {
+    const nuevos = {};
+    for (let i = e1; i <= e2; i++) {
+      if (esVenta(vals[i])) nuevos[String(vals[i][c.pedido])] = [vals[i][c.doc], vals[i][c.folio], vals[i][c.boletaAnulada]];
+    }
+    vals.forEach((f, i) => {
+      const v = nuevos[String(f[c.pedido])];
+      if (!v || !esVenta(f) || (i >= e1 && i <= e2)) return;
+      f[c.doc] = v[0]; f[c.folio] = v[1]; f[c.boletaAnulada] = v[2];
+    });
+  }
+  // ML: Cargos o Bonificaciones a mano → Origen "Manual" (no se vuelven a calcular). Si los borras, vuelven a calcularse.
+  if (plat === PLAT_ML && (toca('bonif') || toca('cargoEnvio'))) {
+    for (let i = e1; i <= e2; i++) {
+      const f = vals[i];
+      if (esVenta(f)) f[c.bonifOrigen] = (f[c.bonif] === '' && f[c.cargoEnvio] === '') ? '' : 'Manual';
+    }
+  }
+  // Woo: Envío (costo) escrito en otro producto del pedido → pasa a la fila que tiene el Envío cobrado
+  if (plat === PLAT_WC && toca('cargoEnvio')) {
+    for (let i = e1; i <= e2; i++) {
+      const f = vals[i];
+      if (!esVenta(f) || f[c.cargoEnvio] === '' || num(f[c.envioCobrado]) > 0) continue;
+      const j = vals.findIndex(g => esVenta(g) && String(g[c.pedido]) === String(f[c.pedido]) && num(g[c.envioCobrado]) > 0);
+      if (j < 0) continue; // pedido sin envío cobrado: el costo queda donde lo escribiste
+      vals[j][c.cargoEnvio] = f[c.cargoEnvio];
+      f[c.cargoEnvio] = '';
+    }
+  }
+  // Costo unit.: se guarda en el Historial (y se aplica a las demás ventas de ese producto)
+  const mapa = tocaCosto ? aprenderCostos_(plat, vals.slice(e1, e2 + 1)) : null;
+
+  // Cada fila: anulación según Situación, Costo total y Ganancia
+  vals.forEach((f, i) => {
+    if (!esVenta(f)) return;
+    const r = filaARegistro_(esq, plat, f);
+    if (!esFecha(r.fecha)) return;
+    aplicarAnulaciones([r]);
+    let estilo = f[c.estilo];
+    if (r.tipo !== 'VENTA') estilo = EST.ANULADA;
+    else if (tieneSituacion(r, MARCA_CAMBIO)) estilo = EST.CAMBIO;
+    else if (estilo === EST.ANULADA || estilo === EST.CAMBIO || estilo === '') estilo = paridadVecina_(vals, i, c);
+    vals[i] = registroAFila_(esq, r, estilo);
+  });
+  const cambiadas = [];
+  vals.forEach((f, i) => { if (!filaIgual_(f, antes[i])) cambiadas.push(i); });
+  if (cambiadas.length) {
+    const a = cambiadas[0], b = cambiadas[cambiadas.length - 1];
+    sh.getRange(w1 + a, 1, b - a + 1, esq.n).setValues(vals.slice(a, b + 1));
+  }
+  if (mapa) recalcularVentas_(mapa, [plat]);
+  construirResumen_();
 }
 
-/** Recalcula Costo total y Ganancia de algunas filas (cuando editas montos a mano). */
-function recalcularFilas(esq, sh, fila, n) {
-  const desde = Math.max(fila, 2);
-  const cuantas = fila + n - desde;
-  if (cuantas <= 0) return;
-  const vals = sh.getRange(desde, 1, cuantas, esq.n).getValues();
-  const c = esq.col;
-  const salida = vals.map(f => {
-    if (!f[c.id]) return [f[c.costoT], f[c.ganancia]];
-    const r = {};
-    esq.campos.forEach((campo, i) => { r[campo.k] = f[i]; });
-    const calc = calcularFila(r);
-    return [calc.costoT, calc.ganancia];
-  });
-  sh.getRange(desde, c.costoT + 1, cuantas, 2).setValues(salida);
-}
-
-function registroAFila(esq, r, n, tz) {
-  const calc = calcularFila(r);
-  return esq.campos.map(c => {
-    let v;
-    if (c.formula) v = calc[c.k];
-    else if (c.k === 'mes') v = mesFecha(r.fecha, tz);
-    else v = r[c.k];
-    return (v === undefined || v === null) ? '' : v;
-  });
+/** Color alterno de una fila que vuelve a ser venta normal: el de otro producto del mismo pedido. */
+function paridadVecina_(vals, i, c) {
+  const pedido = String(vals[i][c.pedido]);
+  const otra = vals.find((g, j) => j !== i && String(g[c.pedido]) === pedido && (g[c.estilo] === EST.PAR || g[c.estilo] === EST.IMPAR));
+  return otra ? otra[c.estilo] : EST.PAR;
 }
 
 // ==================================================================
 //  RESUMEN
 // ==================================================================
-function construirResumen() {
-  const ss = SpreadsheetApp.getActive();
-  const sh = ss.getSheetByName(HOJA_RESUMEN);
-  const tz = zona();
-  sh.clear();
-  const enc = ['Mes', 'Plataforma', 'Ventas', 'Costos', 'Cancel. / devol. ($)', 'N° cancel. / devol.', 'Pérdidas', 'Ganancia'];
-  sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold')
-    .setBackground(COLOR.encabezado).setFontColor(COLOR.encabezadoTxt);
-  const pr = props();
-  const cong = congeladoHasta();
-  sh.getRange(1, 10, 5, 1).setValues([['Última sincronización'],
-    ['Mercado Libre: ' + (pr.getProperty('ULTIMA_SYNC_ML') || pr.getProperty('ULTIMA_SYNC') || '-')],
-    ['WooCommerce: ' + (pr.getProperty('ULTIMA_SYNC_WC') || pr.getProperty('ULTIMA_SYNC') || '-') +
-      (pr.getProperty('WC_FOLIOS') === 'no' ? ' · folios: falta actualizar Kodkulla Facturas en la tienda' : '')],
-    ['Planilla de costos: ' + (pr.getProperty('ULTIMA_SYNC_COSTOS') || '-')],
-    ['Meses congelados: ' + (cong ? 'hasta ' + textoMes(cong).toLowerCase() : 'ninguno')]]);
-  sh.getRange(1, 10).setFontWeight('bold');
-  sh.setFrozenRows(1);
+const RES_COLS = 8;
+const RES_ENCABEZADOS = ['Mes', 'Plataforma', 'Ventas', 'Costos', 'Cancel. / devol. ($)', 'N° cancel. / devol.', 'Pérdidas', 'Ganancia'];
 
-  // Totales calculados por el script a partir de las tres hojas de ventas
-  const datos = {}; // clave mes → { fecha, [plataforma]: acumulado }
-  // Ventas y Ganancia solo cuentan ventas vigentes; cancelaciones/devoluciones se muestran aparte
-  // Pérdidas (lo anotado en "Pérdida / costo extra") se muestran aparte y se restan de la ganancia
+/** Arma el Resumen (solo escribe si cambió). Si no se entregan las ventas, se leen de las hojas. */
+function construirResumen_(regsML, regsWC) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_RESUMEN);
+  if (!sh) return;
+  const tz = zona();
+  if (!regsML) regsML = leerVentas_(PLAT_ML).regs;
+  if (!regsWC) regsWC = leerVentas_(PLAT_WC).regs;
+
+  // Ventas y Ganancia solo cuentan ventas vigentes; cancelaciones/devoluciones se muestran aparte.
+  // Pérdidas (lo anotado en "Pérdida / costo extra") se muestran aparte y se restan de la ganancia.
+  const datos = {};
   const vacio = () => ({ ventas: 0, anu: 0, nanu: 0, perdidas: 0, ganancia: 0 });
   const acum = (fecha, plat, tipo, venta, ganancia, perdida) => {
-    const k = Utilities.formatDate(fecha, tz, 'yyyy-MM');
+    const k = claveMes(fecha);
     if (!datos[k]) datos[k] = { fecha: fecha };
     const a = datos[k][plat] = datos[k][plat] || vacio();
     if (tipo && tipo !== 'VENTA') { a.anu += venta; a.nanu++; } else a.ventas += venta;
     a.ganancia += ganancia; // en anuladas es −pérdida
     a.perdidas += Math.abs(perdida || 0);
   };
-  [PLAT_ML, PLAT_WC].forEach(p => leerRegistros(p).forEach(r => {
-    if (!esFecha(r.fecha) || /-(DEV|CAN|REF)$/.test(r.id)) return;
-    r.tipo = tipoAnulacion(r) || 'VENTA';
-    acum(r.fecha, p, r.tipo, num(r.venta), calcularFila(r).ganancia, num(r.perdida));
+  [[PLAT_ML, regsML], [PLAT_WC, regsWC]].forEach(([p, regs]) => regs.forEach(r => {
+    if (!esFecha(r.fecha)) return;
+    const x = Object.assign({}, r, { tipo: tipoAnulacion(r) || 'VENTA' });
+    acum(r.fecha, p, x.tipo, num(r.venta), calcularFila(x).ganancia, num(r.perdida));
   }));
-  directasFilas().forEach(d => acum(d.fecha, 'Ventas directas', d.tipo, d.venta, d.ganancia, d.perdida));
+  directasFilas().forEach(d => acum(d.fecha, PLAT_DIR, d.tipo, d.venta, d.ganancia, d.perdida));
 
-  const claves = Object.keys(datos).sort().reverse();
-  if (!claves.length) return;
-  const valores = [], fondos = [], colores = [], pesos = [];
-  const fila9 = v => Array(8).fill(v);
-  const filaDe = (fechaMes, nombre, a) => {
-    a = a || vacio();
-    // Costos = comisiones + envíos − bonificaciones + costo de productos (sin las pérdidas, que van aparte)
-    const costos = a.ventas - a.ganancia - a.perdidas;
-    return [fechaMes, nombre, a.ventas, Math.round(costos), a.anu, a.nanu, a.perdidas, a.ganancia];
-  };
-  claves.forEach(k => {
+  const filas = [];
+  Object.keys(datos).sort().reverse().forEach(k => {
     const fechaMes = mesFecha(datos[k].fecha, tz);
-    const banda = fila9('');
-    banda[0] = "'" + etiquetaMes(datos[k].fecha, tz) + (estaCongelado(datos[k].fecha) ? '   🔒 congelado' : '');
-    valores.push(banda); fondos.push(fila9(COLOR.banda)); colores.push(fila9(COLOR.bandaTxt)); pesos.push(fila9('bold'));
-    const filas = [PLAT_ML, PLAT_WC, 'Ventas directas'].map(p => filaDe(fechaMes, p, datos[k][p]));
-    filas.forEach(f => {
-      valores.push(f); fondos.push(fila9(TEMA[f[1]].resumen)); colores.push(fila9('#000000')); pesos.push(fila9('normal'));
+    const banda = Array(RES_COLS).fill('');
+    banda[0] = "'" + textoMes(k) + (claveCongelada_(k) ? '   🔒 congelado' : '');
+    filas.push(banda);
+    const tres = [PLAT_ML, PLAT_WC, PLAT_DIR].map(p => {
+      const a = datos[k][p] || vacio();
+      // Costos = comisiones + envíos − bonificaciones + costo de productos (sin las pérdidas, que van aparte)
+      return [fechaMes, p, a.ventas, Math.round(a.ventas - a.ganancia - a.perdidas), a.anu, a.nanu, a.perdidas, a.ganancia];
     });
+    tres.forEach(f => filas.push(f));
     const total = [fechaMes, 'TOTAL'];
-    for (let c = 2; c < 8; c++) total.push(filas.reduce((s, f) => s + f[c], 0));
-    valores.push(total); fondos.push(fila9(COLOR.total)); colores.push(fila9('#000000')); pesos.push(fila9('bold'));
+    for (let c = 2; c < RES_COLS; c++) total.push(tres.reduce((s, f) => s + f[c], 0));
+    filas.push(total);
   });
 
-  const N = valores.length;
-  const rango = sh.getRange(2, 1, N, 8);
-  escribirConFormulas(sh, 2, valores);
-  rango.setBackgrounds(fondos);
-  rango.setFontColors(colores);
-  rango.setFontWeights(pesos);
-  sh.getRange(2, 1, N, 1).setNumberFormat('mmmm yyyy');
-  [3, 4, 5, 7, 8].forEach(col => sh.getRange(2, col, N, 1).setNumberFormat(FORMATO_DINERO));
-  sh.getRange(2, 6, N, 1).setNumberFormat('0');
-  sh.autoResizeColumns(1, 11);
-}
-
-/**
- * Escribe valores y fórmulas por separado: las fórmulas van con setFormulas, que no depende
- * de la configuración regional de la planilla (con setValues, en Chile salían como #ERROR!).
- */
-function escribirConFormulas(sh, fila, matriz) {
-  if (!matriz.length) return;
-  const nc = matriz[0].length;
-  const esF = v => typeof v === 'string' && v.charAt(0) === '=';
-  sh.getRange(fila, 1, matriz.length, nc).setValues(matriz.map(f => f.map(v => (esF(v) ? '' : v))));
-  for (let c = 0; c < nc; c++) {
-    let i = 0;
-    while (i < matriz.length) {
-      if (!esF(matriz[i][c])) { i++; continue; }
-      let j = i;
-      while (j < matriz.length && esF(matriz[j][c])) j++;
-      sh.getRange(fila + i, c + 1, j - i, 1).setFormulas(matriz.slice(i, j).map(f => [f[c]]));
-      i = j;
+  const ultima = sh.getLastRow();
+  const actual = ultima >= 2 ? reintentar_(() => sh.getRange(2, 1, ultima - 1, RES_COLS).getValues()) : [];
+  const igual = filas.length <= actual.length && filas.every((f, i) => filaIgual_(f, actual[i])) &&
+    actual.slice(filas.length).every(f => f.every(v => v === ''));
+  if (!igual) {
+    asegurarFilasHoja_(sh, filas.length + 2, () => formatoResumen_(sh));
+    if (filas.length) reintentar_(() => sh.getRange(2, 1, filas.length, RES_COLS).setValues(filas));
+    if (actual.length > filas.length) {
+      reintentar_(() => sh.getRange(2 + filas.length, 1, actual.length - filas.length, RES_COLS).clearContent());
     }
   }
-}
-
-function reordenar() {
-  asegurarHojas();
-  const todos = leerRegistros(PLAT_ML).concat(leerRegistros(PLAT_WC));
-  agregarSkusNuevos(todos);
-  ordenarHistorial();
-  [PLAT_ML, PLAT_WC].forEach(p => reconstruir(p, todos.filter(r => r.plat === p)));
-  construirResumen();
+  const pr = props();
+  const cong = congeladoHasta();
+  const info = [['Última sincronización'],
+    ['Mercado Libre: ' + (pr.getProperty('ULTIMA_SYNC_ML') || '-')],
+    ['WooCommerce: ' + (pr.getProperty('ULTIMA_SYNC_WC') || '-') +
+      (pr.getProperty('WC_FOLIOS') === 'no' ? ' · folios: falta actualizar Kodkulla Facturas en la tienda' : '')],
+    ['Planilla de costos: ' + (pr.getProperty('ULTIMA_SYNC_COSTOS') || '-')],
+    ['Meses congelados: ' + (cong ? 'hasta ' + textoMes(cong).toLowerCase() : 'ninguno')]];
+  const infoActual = sh.getRange(1, 10, 5, 1).getValues();
+  if (!info.every((f, i) => filaIgual_(f, infoActual[i]))) sh.getRange(1, 10, 5, 1).setValues(info);
 }
 
 // ==================================================================
-//  CREACIÓN DE HOJAS
+//  CREACIÓN Y FORMATO DE LAS HOJAS
 // ==================================================================
-function asegurarHojas() {
+const FORMATOS = { fecha: 'dd/MM/yyyy', entero: '0', dinero: FORMATO_DINERO, texto: '@' };
+
+/**
+ * Crea las hojas que falten (con sus formatos y reglas de color). Devuelve false si la planilla tiene
+ * hojas de una versión anterior (la v6 es para una planilla nueva).
+ */
+function asegurarHojas(silencioso) {
   const ss = SpreadsheetApp.getActive();
-  if (!ss.getSheetByName(HOJA_RESUMEN)) ss.insertSheet(HOJA_RESUMEN, 0);
-  // Cada hoja se actualiza y se guarda por separado: si Google corta la ejecución a la mitad, la próxima
-  // vez se sigue donde quedó (los datos siguen en la hoja "(anterior ...)" hasta que la nueva quedó lista).
-  [[PLAT_ML, 'ML_ULTIMA'], [PLAT_WC, 'WC_ULTIMA']].forEach(([plat, prop], idx) => asegurarHojaVentas_(ss, plat, prop, idx));
-  if (!ss.getSheetByName(HOJA_COSTOS)) {
-    props().deleteProperty('TEMA_VERSION');
-    const sh = ss.insertSheet(HOJA_COSTOS);
-    sh.getRange(1, 1, 1, HIST_COLS).setValues([HIST_ENCABEZADOS]).setFontWeight('bold');
-    sh.setFrozenRows(1);
-    sh.getRange('A2:A').setDataValidation(
-      SpreadsheetApp.newDataValidation().requireValueInList(PLATS_HISTORIAL, true).build());
-    sh.getRange('B2:B').setNumberFormat('@');
-    sh.getRange('D2:D').setNumberFormat(FORMATO_DINERO);
-    sh.getRange('E2:E').setNumberFormat('dd/MM/yyyy');
-    sh.setColumnWidth(3, 320);
+  const problema = hojasIncompatibles_();
+  if (problema) {
+    if (!silencioso) avisoFuerte_(problema);
+    return false;
   }
-
-  const dirExistente = ss.getSheetByName(HOJA_DIRECTAS);
-  const claveDir = 'MIGRACION ' + HOJA_DIRECTAS;
-  if (!dirExistente) {
-    crearHojaDirectas(ss);
-  } else if (!directasTieneFormatoActual(dirExistente)) {
-    props().setProperty(claveDir, 'pendiente');
-    migrarDirectas(ss, dirExistente);
-  } else if (props().getProperty(claveDir) !== 'lista' && dirExistente.getLastRow() <= 1) {
-    // quedó a medias: la hoja nueva tiene títulos pero no ventas → se completan desde la copia "(anterior ...)"
-    const copia = mejorCopiaDirectas_();
-    if (copia) escribirDirectasDesde_(dirExistente, copia);
-  }
-  props().setProperty(claveDir, 'lista');
-  SpreadsheetApp.flush();
-  quitarDirectasDelHistorial_();
-  borrarCopiasVacias_();
-  // colores, reglas y listas: solo cuando cambia la versión o se crea una hoja (hacerlo en cada
-  // sincronización recorre todas las filas y hace que Google tarde más)
-  if (props().getProperty('TEMA_VERSION') !== VERSION_TEMA) {
-    paso_('aplicar colores y formatos');
-    aplicarTema(ss);
-    props().setProperty('TEMA_VERSION', VERSION_TEMA);
-  }
-}
-
-/**
- * Deja una hoja de ventas (ML o Woo) con las columnas de esta versión y todas sus ventas.
- * Guarda en las propiedades "MIGRACION <hoja>" = pendiente / lista, para poder retomar si se corta.
- */
-function asegurarHojaVentas_(ss, plat, prop, idx) {
-  const esq = ESQ[plat];
-  const p = props();
-  const clave = 'MIGRACION ' + esq.hoja;
-  const existente = ss.getSheetByName(esq.hoja);
-  let datos = [], fuenteEnc = null;
-  if (existente) {
-    // v3: la columna de WooCommerce ahora guarda el SKU (solo cambia el título, no se rehace la hoja)
-    renombrarEncabezados_(existente, { 'ID producto': 'SKU / ID' });
-    const enc = existente.getRange(1, 1, 1, Math.max(existente.getLastColumn(), 1)).getValues()[0].map(String);
-    if (enc.slice(0, esq.n).join('|') === esq.campos.map(c => c.t).join('|')) {
-      // ya tiene las columnas de esta versión. ¿Quedó a medias una actualización? (títulos, pero sin ventas)
-      if (p.getProperty(clave) !== 'lista' && existente.getLastRow() <= 1) {
-        const mejor = mejorCopia_(plat);
-        if (mejor) pasarDatos_(plat, prop, mejor.datos, mejor.enc);
-      }
-      p.setProperty(clave, 'lista');
-      return;
-    }
-    if (existente.getLastRow() === 0) {
-      // hoja completamente vacía (sin títulos): quedó así porque una actualización se cortó.
-      // Sus datos están en la copia "(anterior ...)": se toman de ahí y la hoja vacía se quita.
-      const mejor = mejorCopia_(plat);
-      if (mejor) { datos = mejor.datos; fuenteEnc = mejor.enc; }
-      ss.deleteSheet(existente);
-    } else {
-      // Las columnas cambiaron con una actualización del script: la hoja antigua se guarda con otro
-      // nombre y se crea una nueva con todos sus datos.
-      datos = leerHojaAntigua(existente, plat);
-      fuenteEnc = enc;
-      existente.setName(nombreLibre_(esq.hoja + ' (anterior ' + Utilities.formatDate(new Date(), zona(), 'dd-MM HH:mm') + ')'));
-    }
-  }
-  p.setProperty(clave, 'pendiente');
-  p.deleteProperty('TEMA_VERSION'); // hoja nueva: se le aplican los colores al final
-  const sh = ss.insertSheet(esq.hoja, Math.min(idx + 1, ss.getSheets().length));
-  asegurarColumnas_(sh, esq.n); // una hoja nueva trae 26 columnas (A a Z)
-  sh.getRange(1, 1, 1, esq.n).setValues([esq.campos.map(c => c.t)])
-    .setFontWeight('bold').setBackground(COLOR.encabezado).setWrap(true);
-  sh.setFrozenRows(1);
-  sh.setFrozenColumns(2);
-  sh.setColumnWidth(esq.col.fecha + 1, 90);
-  sh.setColumnWidth(esq.col.producto + 1, 320);
-  sh.setColumnWidth(esq.col.situacion + 1, 190);
-  sh.setColumnWidth(esq.col.notas + 1, 260);
-  sh.setColumnWidth(esq.col.anulMotivo + 1, 260);
-  const primerOculto = esq.campos.findIndex(c => c.oculto);
-  sh.hideColumns(primerOculto + 1, esq.n - primerOculto);
-  SpreadsheetApp.flush();
-  pasarDatos_(plat, prop, datos, fuenteEnc);
-  p.setProperty(clave, 'lista');
-}
-
-/**
- * Escribe en la hoja nueva las ventas que venían de la hoja anterior.
- * Si no hay ventas, la hoja se vuelve a cargar desde la fecha de inicio; si vienen de una versión
- * anterior, la sincronización sigue desde donde iba (salvo Woo sin "Envío cobrado": se vuelve a leer
- * para completarlo, sin tocar lo escrito a mano).
- */
-function pasarDatos_(plat, prop, datos, enc) {
-  const p = props();
-  datos = datos.filter(r => esFecha(r.fecha)); // una fila sin fecha válida no se puede ordenar (queda en la copia)
-  if (datos.length) {
-    reconstruir(plat, datos);
+  let creo = false;
+  if (!ss.getSheetByName(HOJA_RESUMEN)) { crearResumen_(ss); creo = true; }
+  [PLAT_ML, PLAT_WC].forEach((p, i) => { if (!hojaVentas_(p)) { crearHojaVentas_(ss, p, i + 1); creo = true; } });
+  if (!ss.getSheetByName(HOJA_DIRECTAS)) { crearHojaDirectas(ss); creo = true; }
+  if (!ss.getSheetByName(HOJA_COSTOS)) { crearHistorial_(ss); creo = true; }
+  if (creo) {
+    quitarHojasVacias_(ss);
     SpreadsheetApp.flush();
   }
-  const releer = plat === PLAT_WC && enc && enc.indexOf('Envío cobrado') < 0;
-  if (!datos.length || releer) {
-    p.deleteProperty(prop);
-    if (plat === PLAT_WC) p.deleteProperty('WC_CURSOR');
-  }
+  return true;
 }
 
-/** Colores de encabezados y pestañas según la hoja (se aplica también a hojas ya creadas). */
-function aplicarTema(ss) {
-  [PLAT_ML, PLAT_WC].forEach(plat => {
-    const esq = ESQ[plat], t = TEMA[plat];
-    const sh = ss.getSheetByName(esq.hoja);
-    if (!sh) return;
-    sh.getRange(1, 1, 1, esq.n).setBackground(t.encabezado).setFontColor(t.encabezadoTxt).setFontWeight('bold');
-    sh.setTabColor(t.pestana);
+let INCOMPATIBLE_ = null;
+/** '' si las hojas que existen tienen las columnas de esta versión; si no, el mensaje para el usuario. */
+function hojasIncompatibles_() {
+  if (INCOMPATIBLE_ !== null) return INCOMPATIBLE_;
+  const ss = SpreadsheetApp.getActive();
+  const esperadas = {};
+  esperadas[HOJA_ML] = ESQ[PLAT_ML].campos.map(c => c.t);
+  esperadas[HOJA_WC] = ESQ[PLAT_WC].campos.map(c => c.t);
+  esperadas[HOJA_DIRECTAS] = DIR_ENCABEZADOS;
+  esperadas[HOJA_COSTOS] = HIST_ENCABEZADOS.slice(0, HIST_VISIBLES);
+  const malas = Object.keys(esperadas).filter(nombre => {
+    const sh = ss.getSheetByName(nombre);
+    if (!sh || sh.getLastRow() === 0) return false;
+    const n = esperadas[nombre].length;
+    const enc = reintentar_(() => sh.getRange(1, 1, 1, Math.min(Math.max(sh.getLastColumn(), 1), sh.getMaxColumns())).getValues())[0].map(String);
+    return enc.slice(0, n).join('|') !== esperadas[nombre].join('|') || (nombre !== HOJA_COSTOS && enc.slice(n).some(Boolean));
   });
-  const hist = ss.getSheetByName(HOJA_COSTOS);
-  if (hist) temaHistorial_(hist);
-  const res = ss.getSheetByName(HOJA_RESUMEN);
-  if (res) res.setTabColor('#0b2e13');
-  const dir = ss.getSheetByName(HOJA_DIRECTAS);
-  if (dir) estiloDirectas(dir);
+  INCOMPATIBLE_ = malas.length
+    ? 'Esta planilla tiene hojas de una versión anterior del script (' + malas.join(', ') + ') y la v6 es para una ' +
+      'planilla NUEVA (no transforma hojas antiguas: eso era lo que hacía que Google se agotara).\n\n' +
+      'Crea una planilla nueva en Google Drive, pega ahí este script y usa Ventas → "3. Importar desde la planilla ' +
+      'anterior" para traer tus datos. En esta planilla puedes volver a pegar la versión anterior.'
+    : '';
+  return INCOMPATIBLE_;
+}
+function hojasCompatibles_() { return !hojasIncompatibles_(); }
+
+/** Una planilla nueva trae "Hoja 1": si está vacía, se quita (ya están las hojas del script). */
+function quitarHojasVacias_(ss) {
+  ss.getSheets().forEach(h => {
+    if (/^(Hoja|Sheet)\s?\d+$/i.test(h.getName()) && h.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(h);
+  });
 }
 
-/** Encabezado por grupos (como la planilla de costos), formatos de columna y anchos. */
-function temaHistorial_(sh) {
-  if (sh.getMaxColumns() < HIST_COLS) sh.insertColumnsAfter(sh.getMaxColumns(), HIST_COLS - sh.getMaxColumns());
-  const enc = sh.getRange(1, 1, 1, HIST_COLS);
-  const nuevo = enc.getValues()[0].join('|') !== HIST_ENCABEZADOS.join('|');
-  if (nuevo) enc.setValues([HIST_ENCABEZADOS]);
+/** Deja la hoja con exactamente n columnas (una hoja nueva trae 26: de la A a la Z). */
+function ajustarColumnas_(sh, n) {
+  const max = sh.getMaxColumns();
+  if (max < n) sh.insertColumnsAfter(max, n - max);
+  else if (max > n) sh.deleteColumns(n + 1, max - n);
+}
+
+function a1_(fila, col, nf, nc) {
+  return letra(col - 1) + fila + ':' + letra(col + (nc || 1) - 2) + (fila + nf - 1);
+}
+
+function listaDesplegable_(opciones) {
+  return SpreadsheetApp.newDataValidation().requireValueInList(opciones, true).setAllowInvalid(true).build();
+}
+
+/** Arma una regla de color. fmt: {bg, color, bold, italic} */
+function regla_(formula, rangos, fmt) {
+  let b = SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula).setRanges(rangos);
+  if (fmt.bg) b = b.setBackground(fmt.bg);
+  if (fmt.color) b = b.setFontColor(fmt.color);
+  if (fmt.bold) b = b.setBold(true);
+  if (fmt.italic) b = b.setItalic(true);
+  return b.build();
+}
+
+function crearHojaVentas_(ss, plat, idx) {
+  const esq = ESQ[plat];
+  const sh = ss.insertSheet(esq.hoja, Math.min(idx, ss.getSheets().length));
+  ajustarColumnas_(sh, esq.n);
+  sh.getRange(1, 1, 1, esq.n).setValues([esq.campos.map(c => c.t)]);
+  formatoVentas_(sh, esq, plat);
+  return sh;
+}
+
+/** Encabezado, anchos, formatos de columna, listas y reglas de color de Ventas ML / Ventas Woo. */
+function formatoVentas_(sh, esq, plat) {
+  const t = TEMA[plat];
+  sh.getRange(1, 1, 1, esq.n).setFontWeight('bold').setBackground(t.encabezado).setFontColor(t.encabezadoTxt)
+    .setWrap(true).setVerticalAlignment('middle');
+  sh.setFrozenRows(1);
+  sh.setFrozenColumns(2);
+  sh.setTabColor(t.pestana);
+  [['fecha', 90], ['producto', 320], ['cliente', 160], ['situacion', 190], ['notas', 260], ['anulMotivo', 260]]
+    .forEach(([k, w]) => sh.setColumnWidth(esq.col[k] + 1, w));
+  sh.hideColumns(esq.visibles + 1, esq.n - esq.visibles);
+  formatoFilasVentas_(sh, esq, plat, 2, sh.getMaxRows() - 1);
+  sh.setConditionalFormatRules(reglasVentas_(sh, esq, plat));
+}
+
+/** Formatos de número, ajuste de texto y listas de un bloque de filas. */
+function formatoFilasVentas_(sh, esq, plat, fila, n) {
+  if (n < 1) return;
+  const porFormato = {};
+  esq.campos.forEach((c, i) => {
+    const f = FORMATOS[c.f];
+    if (f) (porFormato[f] = porFormato[f] || []).push(a1_(fila, i + 1, n));
+  });
+  Object.keys(porFormato).forEach(f => sh.getRangeList(porFormato[f]).setNumberFormat(f));
+  sh.getRangeList(['producto', 'cliente', 'modo', 'notas', 'anulMotivo'].map(k => a1_(fila, esq.col[k] + 1, n)))
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  sh.getRange(fila, esq.col.doc + 1, n, 1).setDataValidation(
+    listaDesplegable_(plat === PLAT_ML ? OPCIONES_DOCUMENTO_ML : OPCIONES_DOCUMENTO));
+  sh.getRange(fila, esq.col.situacion + 1, n, 1).setDataValidation(listaDesplegable_(OPCIONES_SITUACION));
+}
+
+/**
+ * Reglas de color de Ventas ML / Ventas Woo. Sin comas en las fórmulas (funcionan con cualquier
+ * configuración regional). El orden importa: en cada celda manda la primera regla que se cumple.
+ */
+function reglasVentas_(sh, esq, plat) {
+  const t = TEMA[plat];
+  const filas = sh.getMaxRows() - 1;
+  const L = k => letra(esq.col[k]);
+  const col = (k, n) => sh.getRange(2, esq.col[k] + 1, filas, n || 1);
+  const todo = sh.getRange(2, 1, filas, esq.visibles);
+  const E = '$' + L('estilo') + '2', S = '$' + L('situacion') + '2', D = '$' + L('doc') + '2';
+  const F = '$' + L('folio') + '2', ID = '$' + L('id') + '2', P = '$' + L('pedido');
+  const dRel = L('doc'); // relativa: en Folio y Boleta/Factura anulada compara su propia columna
+  const repetido = '=(' + P + '2=' + P + '1)*(' + dRel + '2=' + dRel + '1)*(' + dRel + '2<>"")';
+  const reglas = [
+    // banda del mes
+    regla_('=' + E + '=' + EST.BANDA, [todo], { bg: t.banda, color: t.bandaTxt, bold: true }),
+    // Nota de crédito: solo la celda Documento en rojo
+    regla_('=' + D + '="' + DOC_NC + '"', [col('doc')], { bg: COLOR_NC, color: COLOR_NC_TXT, bold: true }),
+    // cancelada / devuelta: toda la fila en rojo
+    regla_('=(' + E + '=' + EST.ANULADA + ')+(' + S + '="' + MARCA_ANULADA + '")', [todo],
+      { bg: COLOR.rojaFondo, color: COLOR.rojaTxt, bold: true }),
+    // CLIENTE QUIERE FACTURA (Situación) y Documento/Folio mientras no sea Factura
+    regla_('=' + S + '="' + MARCA_FACTURA + '"', [col('situacion')], { bg: COLOR_FACTURA }),
+    regla_('=' + S + '="' + SIT_PARCIAL + '"', [col('situacion')], { bg: COLOR_PARCIAL }),
+    regla_('=(' + S + '="' + MARCA_FACTURA + '")*(' + D + '<>"Factura")', [col('doc', 2)], { bg: COLOR_FACTURA }),
+    // sin documento
+    plat === PLAT_ML
+      ? regla_('=' + D + '="Sin factura"', [col('doc')], { bg: COLOR.naranjo })
+      : regla_('=(' + D + '="")*(' + F + '="")*(' + ID + '<>"")', [col('doc')], { bg: COLOR.naranjo }),
+    // falta el costo
+    regla_('=($' + L('costoU') + '2="")*(' + ID + '<>"")', [col('costoU')], { bg: COLOR.amarillo }),
+    // CAMBIO DE PRODUCTO: toda la fila en azul
+    regla_('=(' + E + '=' + EST.CAMBIO + ')+(' + S + '="' + MARCA_CAMBIO + '")', [todo], { bg: COLOR_CAMBIO, color: COLOR_CAMBIO_TXT })
+  ];
+  if (plat === PLAT_WC) {
+    // retiro en local pendiente: fila verde, Método envío y Estado en negrita
+    reglas.push(regla_('=' + E + '=' + EST.RETIRO, [col('modo', 2)], { bg: COLOR_RETIRO, bold: true }));
+    reglas.push(regla_('=' + E + '=' + EST.RETIRO, [todo], { bg: COLOR_RETIRO }));
+  }
+  // mismo documento que el producto de arriba (mismo pedido): en gris claro
+  reglas.push(regla_(repetido + '*(' + E + '=' + EST.IMPAR + ')', [col('doc', 3)], { bg: t.tintes[1], color: COLOR_REPETIDO }));
+  reglas.push(regla_(repetido, [col('doc', 3)], { color: COLOR_REPETIDO }));
+  // filas alternadas por pedido
+  reglas.push(regla_('=' + E + '=' + EST.IMPAR, [todo], { bg: t.tintes[1] }));
+  return reglas;
+}
+
+// ---------------- Resumen ----------------
+function crearResumen_(ss) {
+  const sh = ss.insertSheet(HOJA_RESUMEN, 0);
+  ajustarColumnas_(sh, 10);
+  sh.getRange(1, 1, 1, RES_COLS).setValues([RES_ENCABEZADOS]);
+  formatoResumen_(sh);
+  return sh;
+}
+
+function formatoResumen_(sh) {
+  const filas = sh.getMaxRows() - 1;
+  sh.getRange(1, 1, 1, RES_COLS).setFontWeight('bold').setBackground(COLOR.encabezado).setFontColor(COLOR.encabezadoTxt);
+  sh.getRange(1, 10).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  sh.setTabColor('#0b2e13');
+  [150, 130, 110, 110, 130, 120, 100, 110, 30, 430].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  sh.getRange(2, 1, filas, 1).setNumberFormat('mmmm yyyy');
+  sh.getRangeList([a1_(2, 3, filas, 3), a1_(2, 7, filas, 2)]).setNumberFormat(FORMATO_DINERO);
+  sh.getRange(2, 6, filas, 1).setNumberFormat('0');
+  const todo = sh.getRange(2, 1, filas, RES_COLS);
+  sh.setConditionalFormatRules([
+    regla_('=$B2="TOTAL"', [todo], { bg: COLOR.total, bold: true }),
+    regla_('=($A2<>"")*($B2="")', [todo], { bg: COLOR.banda, color: COLOR.bandaTxt, bold: true }),
+    regla_('=$B2="' + PLAT_ML + '"', [todo], { bg: TEMA[PLAT_ML].resumen }),
+    regla_('=$B2="' + PLAT_WC + '"', [todo], { bg: TEMA[PLAT_WC].resumen }),
+    regla_('=$B2="' + PLAT_DIR + '"', [todo], { bg: TEMA[PLAT_DIR].resumen })
+  ]);
+}
+
+// ---------------- Historial de costos ----------------
+function crearHistorial_(ss) {
+  const sh = ss.insertSheet(HOJA_COSTOS);
+  ajustarColumnas_(sh, HIST_COLS);
+  sh.getRange(1, 1, 1, HIST_COLS).setValues([HIST_ENCABEZADOS]);
+  formatoHistorial_(sh);
+  return sh;
+}
+
+function formatoHistorial_(sh) {
+  const filas = sh.getMaxRows() - 1;
+  const enc = sh.getRange(1, 1, 1, HIST_VISIBLES);
   enc.setFontColor('#ffffff').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
   sh.getRange(1, 1, 1, 3).setBackground(HIST_COLOR.grupo.producto);
   sh.getRange(1, 4, 1, 3).setBackground(HIST_COLOR.grupo.costo);
@@ -2666,136 +2368,79 @@ function temaHistorial_(sh) {
   sh.setTabColor('#548235');
   sh.setFrozenRows(1);
   sh.setHiddenGridlines(true);
-  const filas = Math.max(sh.getMaxRows() - 1, 1);
-  sh.getRange(2, HC.PLAT, filas, 1).setDataValidation(
-    SpreadsheetApp.newDataValidation().requireValueInList(PLATS_HISTORIAL, true).build())
+  sh.setRowHeight(1, 34);
+  [120, 210, 320, 105, 120, 165, 270, 125].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  sh.hideColumns(HC.GRUPO, 1);
+  sh.getRange(1, HC.DESDE).setNote('"Todas las ventas" = el costo aplica a todas las ventas de ese producto.\n' +
+    'Si el costo cambia, se agrega otra fila con la fecha desde la que rige.');
+  sh.getRange(1, HC.ESTADO).setNote('Lo pone el script:\nVigente = el costo que se usa hoy.\n' +
+    'Anterior = solo para ventas antiguas (en gris).\nFalta costo = no está en la planilla de costos ni lo escribiste (en rojo).');
+  sh.getRange(1, HC.ORIGEN).setNote('De dónde salió el costo: PMP de la planilla de costos (y con cuántas compras), ' +
+    'costo de un pack, o escrito a mano.');
+  const c = (col, n) => sh.getRange(2, col, filas, n || 1);
+  c(HC.PLAT).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(PLATS_HISTORIAL, true).build())
     .setHorizontalAlignment('center').setFontSize(9);
-  sh.getRange(2, HC.LLAVE, filas, 1).setNumberFormat('@');
-  sh.getRange(2, HC.PRODUCTO, filas, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sh.getRange(2, HC.COSTO, filas, 1).setNumberFormat(FORMATO_DINERO);
-  sh.getRange(2, HC.DESDE, filas, 1).setNumberFormat('dd/MM/yyyy').setHorizontalAlignment('center');
-  sh.getRange(2, HC.ESTADO, filas, 1).setFontSize(9);
-  sh.getRange(2, HC.ORIGEN, filas, 1).setFontSize(9).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sh.getRange(2, HC.FECHA, filas, 1).setNumberFormat('dd/MM/yyyy HH:mm').setFontSize(9).setHorizontalAlignment('center');
-  if (nuevo || props().getProperty('HIST_FORMATO') !== '2') {
-    sh.getRange(1, HC.DESDE).setNote('"Todas las ventas" = el costo aplica a todas las ventas de ese producto.\n' +
-      'Si el costo cambia, se agrega otra fila con la fecha desde la que rige.');
-    sh.getRange(1, HC.ESTADO).setNote('Lo pone el script:\nVigente = el costo que se usa hoy.\n' +
-      'Anterior = solo para ventas antiguas (en gris).\nFalta costo = no está en la planilla de costos ni lo escribiste (en rojo).');
-    sh.getRange(1, HC.ORIGEN).setNote('De dónde salió el costo: PMP de la planilla de costos (y con cuántas compras), ' +
-      'costo de un pack, o escrito a mano.');
-    sh.setRowHeight(1, 34);
-    [120, 210, 320, 105, 120, 165, 270, 125].forEach((w, i) => sh.setColumnWidth(i + 1, w));
-    props().setProperty('HIST_FORMATO', '2');
-    pintarHistorial();
-  }
+  c(HC.LLAVE).setNumberFormat('@').setFontWeight('bold');
+  c(HC.PRODUCTO).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  c(HC.COSTO).setNumberFormat(FORMATO_DINERO);
+  c(HC.DESDE).setNumberFormat('dd/MM/yyyy').setHorizontalAlignment('center');
+  c(HC.ESTADO).setFontSize(9);
+  c(HC.ORIGEN).setFontSize(9).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  c(HC.FECHA).setNumberFormat('dd/MM/yyyy HH:mm').setFontSize(9).setHorizontalAlignment('center').setFontColor(HIST_COLOR.gris);
+  const resto = c(HC.LLAVE, HIST_VISIBLES - 1);
+  const F = '$F2', I = '$I2';
+  sh.setConditionalFormatRules([
+    regla_('=' + F + '="Falta costo"', [resto], { bg: HIST_COLOR.rojo, color: HIST_COLOR.rojoTxt, bold: true }),
+    regla_('=(LEFT(' + F + ')="A")+(' + F + '="Vacía (no se usa)")', [resto],
+      { bg: HIST_COLOR.anterior, color: HIST_COLOR.anteriorTxt, italic: true }),
+    regla_('=$A2="' + PLAT_ML + '"', [c(HC.PLAT)], { bg: HIST_COLOR.plataforma[PLAT_ML], bold: true }),
+    regla_('=$A2="' + PLAT_WC + '"', [c(HC.PLAT)], { bg: HIST_COLOR.plataforma[PLAT_WC], bold: true }),
+    regla_('=(' + F + '="Vigente")*(' + I + '=1)', [c(HC.COSTO)], { bg: HIST_COLOR.costo[1], bold: true }),
+    regla_('=' + F + '="Vigente"', [c(HC.COSTO)], { bg: HIST_COLOR.costo[0], bold: true }),
+    regla_('=' + I + '=1', [c(HC.COSTO)], { bg: HIST_COLOR.costo[1] }),
+    regla_('=$B2<>""', [c(HC.COSTO)], { bg: HIST_COLOR.costo[0] }),
+    regla_('=(' + F + '="Vigente")*(' + I + '=1)', [c(HC.ESTADO)], { bg: HIST_COLOR.fondo[1], color: HIST_COLOR.vigente, bold: true }),
+    regla_('=' + F + '="Vigente"', [c(HC.ESTADO)], { color: HIST_COLOR.vigente, bold: true }),
+    regla_('=(LEFT(' + F + ')="D")*(' + I + '=1)', [c(HC.ESTADO)], { bg: HIST_COLOR.fondo[1], color: HIST_COLOR.programado }),
+    regla_('=LEFT(' + F + ')="D"', [c(HC.ESTADO)], { color: HIST_COLOR.programado }),
+    regla_('=' + I + '=1', [resto], { bg: HIST_COLOR.fondo[1] })
+  ]);
 }
 
-/** Una hoja nueva trae 26 columnas (A a Z): si hacen falta más, se agregan antes de escribir. */
-function asegurarColumnas_(sh, n) {
-  if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
-}
-
-/** Nombre de hoja que no exista todavía (agrega " 2", " 3"... si hace falta). */
-function nombreLibre_(nombre) {
-  const ss = SpreadsheetApp.getActive();
-  if (!ss.getSheetByName(nombre)) return nombre;
-  for (let i = 2; ; i++) if (!ss.getSheetByName(nombre + ' ' + i)) return nombre + ' ' + i;
-}
-
-/** La copia "(anterior ...)" de una hoja de ventas con más ventas: {datos, enc} o null. */
-function mejorCopia_(plat) {
-  let mejor = null;
-  hojasCopia(plat).forEach(h => {
-    if (h.getLastRow() < 2) return;
-    const datos = leerHojaAntigua(h, plat);
-    if (!mejor || datos.length > mejor.datos.length) {
-      mejor = { datos: datos, enc: h.getRange(1, 1, 1, Math.max(h.getLastColumn(), 1)).getValues()[0].map(String) };
-    }
-  });
-  return mejor && mejor.datos.length ? mejor : null;
-}
-
-/** Quita las hojas "(anterior ...)" completamente vacías (las dejó una actualización que se cortó). */
-function borrarCopiasVacias_() {
-  const ss = SpreadsheetApp.getActive();
-  let borradas = 0;
-  ss.getSheets().forEach(h => {
-    // de a pocas por ejecución: borrar muchas hojas de una vez puede hacer que Google tarde demasiado
-    if (borradas >= 8 || !/ \(anterior /.test(h.getName()) || h.getLastRow() !== 0 || ss.getSheets().length <= 1) return;
-    ss.deleteSheet(h);
-    borradas++;
-  });
-  if (borradas) SpreadsheetApp.flush();
-}
-
-/**
- * Ventas directas ya no usa el Historial de costos: se quitan del Historial sus filas (las de la
- * plataforma "Ventas directas"). Se hace una sola vez; los costos de cada venta directa siguen en
- * su propia fila de Ventas directas (Costo total).
- */
-function quitarDirectasDelHistorial_() {
-  const p = props();
-  if (p.getProperty('HIST_SIN_DIRECTAS') === '1') return;
-  const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_COSTOS);
-  if (sh && sh.getLastRow() >= 2) {
-    const n = sh.getLastRow() - 1;
-    const vals = sh.getRange(2, 1, n, HIST_COLS).getValues();
-    const quedan = vals.filter(f => String(f[HC.PLAT - 1]).trim() !== PLAT_DIR);
-    if (quedan.length < vals.length) {
-      // primero se escribe encima y después se limpia lo que sobra (el Historial nunca queda vacío a medias)
-      if (quedan.length) {
-        sh.getRange(2, HC.LLAVE, quedan.length, 1).setNumberFormat('@');
-        sh.getRange(2, 1, quedan.length, HIST_COLS).setValues(quedan);
-      }
-      sh.getRange(2 + quedan.length, 1, n - quedan.length, HIST_COLS).clearContent();
-      pintarHistorial();
-    }
-  }
-  p.setProperty('HIST_SIN_DIRECTAS', '1');
-}
-
-/** Lee una hoja de una versión anterior usando los títulos de sus columnas. */
-function leerHojaAntigua(sh, plat) {
-  const esq = ESQ[plat];
-  if (sh.getLastRow() < 2) return [];
-  const alias = { 'Cargo envío': 'cargoEnvio', 'Bonificación envío': 'bonif', 'Detalle envío (API)': 'detalle',
-    'Marcar': 'marcar', 'Boleta anulada': 'boletaAnulada', 'ID producto': 'llave',
-    'Fecha anulación': 'anulFecha', 'Motivo anulación': 'anulMotivo' };
-  const porTitulo = {};
-  esq.campos.forEach(c => { porTitulo[c.t] = c.k; });
-  const enc = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  const campoDe = enc.map(t => porTitulo[t] || alias[t] || null);
-  const iId = campoDe.indexOf('id');
-  if (iId < 0) return [];
-  const conSituacion = campoDe.indexOf('situacion') >= 0; // v5 en adelante
-  return sh.getRange(2, 1, sh.getLastRow() - 1, enc.length).getValues()
-    .filter(f => String(f[iId]).trim() !== '')
-    .map(f => {
-      const r = { plat: plat, cliente: '', medio: '' };
-      campoDe.forEach((k, i) => {
-        if (!k || k === 'mes' || k === 'costoT' || k === 'ganancia') return;
-        let v = f[i];
-        if (k === 'fecha') v = esFecha(v) ? v : new Date(v);
-        else if (k === 'anulFecha') v = esFecha(v) ? v : '';
-        else if (CAMPOS_NUM.indexOf(k) >= 0) v = (v === '' ? '' : num(v));
-        else if (k !== 'costoU' && k !== 'anulFecha') v = String(v);
-        r[k] = v;
-      });
-      if (!r.tipo) r.tipo = 'VENTA';
-      // la antigua columna Marcar y las marcas de Notas pasan a Situación; el resto de Notas queda en Notas
-      const texto = [r.marcar, r.notas].filter(x => String(x || '').trim()).join(' · ');
-      delete r.marcar;
-      if (!conSituacion) {
-        const sep = separarNotas(texto);
-        r.situacion = sep.situacion;
-        r.notas = sep.notas;
-        if (sep.detalle) r.anulMotivo = r.anulMotivo ? r.anulMotivo + ' · ' + sep.detalle : sep.detalle;
-        if (!r.situacion && esReembolsoParcial(r)) r.situacion = SIT_PARCIAL;
-      }
-      if (r.anulMotivo === 'Marcada a mano en Notas') r.anulMotivo = MOTIVO_MANUAL;
-      return r;
+/** Menú: vuelve a dar formato a todas las hojas y reescribe Ventas ML y Ventas Woo (por si algo se desordenó). */
+function repararFormato() {
+  const ui = SpreadsheetApp.getUi();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
+  try {
+    if (!asegurarHojas()) return;
+    const ss = SpreadsheetApp.getActive();
+    [PLAT_ML, PLAT_WC].forEach(p => {
+      const esq = ESQ[p], sh = hojaVentas_(p);
+      ajustarColumnas_(sh, esq.n);
+      sh.getRange(1, 1, 1, esq.n).setValues([esq.campos.map(c => c.t)]);
+      formatoVentas_(sh, esq, p);
     });
+    formatoHistorial_(ss.getSheetByName(HOJA_COSTOS));
+    formatoResumen_(ss.getSheetByName(HOJA_RESUMEN));
+    formatoDirectas_(ss.getSheetByName(HOJA_DIRECTAS));
+    const hist = leerHistorial_();
+    procesarHistorial_(hist.filas, true);
+    hist.vals = []; // se escribe sí o sí
+    escribirHistorial_(hist, hist.filas);
+    const mapa = mapaCostos_(hist.filas);
+    const fin = {};
+    [PLAT_ML, PLAT_WC].forEach(p => { fin[p] = escribirVentas_(p, leerVentas_(p).regs, { mapa: mapa, todo: true }); });
+    construirResumen_(fin[PLAT_ML], fin[PLAT_WC]);
+  } catch (e) {
+    if (!esTiempoAgotado_(e)) throw e;
+    registrarCorte_(e);
+    ui.alert('Google tardó demasiado en responder. Vuelve a intentarlo en unos minutos.');
+    return;
+  } finally {
+    lock.releaseLock();
+  }
+  ui.alert('Listo: formatos, colores y orden de las hojas revisados.');
 }
 
 // ==================================================================
@@ -2821,6 +2466,12 @@ function claveMes(fecha) { return Utilities.formatDate(fecha, zona(), 'yyyy-MM')
 function estaCongelado(fecha) {
   const h = congeladoHasta();
   return !!h && esFecha(fecha) && claveMes(fecha) <= h;
+}
+
+/** true si el mes 'yyyy-MM' está congelado. */
+function claveCongelada_(clave) {
+  const h = congeladoHasta();
+  return !!h && clave <= h;
 }
 
 /** 'yyyy-MM' → 'ENERO 2027'. */
@@ -2867,8 +2518,8 @@ function mesesEnPlanilla_() {
     const c = claveMes(fecha);
     (cuenta[c] = cuenta[c] || { clave: c, ml: 0, woo: 0, dir: 0 })[k]++;
   };
-  leerRegistros(PLAT_ML).forEach(r => sumar(r.fecha, 'ml'));
-  leerRegistros(PLAT_WC).forEach(r => sumar(r.fecha, 'woo'));
+  leerVentas_(PLAT_ML).regs.forEach(r => sumar(r.fecha, 'ml'));
+  leerVentas_(PLAT_WC).regs.forEach(r => sumar(r.fecha, 'woo'));
   directasFilas().forEach(d => sumar(d.fecha, 'dir'));
   return Object.keys(cuenta).sort().map(k => cuenta[k]);
 }
@@ -2914,10 +2565,12 @@ function congelarMeses() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
   try {
+    if (!asegurarHojas()) return;
     guardarCongelado_(clave);
-    asegurarHojas();
-    [PLAT_ML, PLAT_WC].forEach(p => reconstruir(p, leerRegistros(p)));
-    construirResumen();
+    const mapa = mapaCostos_(leerHistorial_().filas);
+    const fin = {};
+    [PLAT_ML, PLAT_WC].forEach(p => { fin[p] = escribirVentas_(p, leerVentas_(p).regs, { mapa: mapa }); });
+    construirResumen_(fin[PLAT_ML], fin[PLAT_WC]);
   } finally {
     lock.releaseLock();
   }
@@ -2977,9 +2630,10 @@ function crearCopiaMeses_(desde, hasta) {
     const n = copia.getLastRow() - 1;
     if (n < 1) return;
     const vals = copia.getRange(2, 1, n, esq.n).getValues();
-    const claves = vals.map(f => (String(f[esq.col.id]).trim() && esFecha(f[esq.col.fecha]) ? claveMes(f[esq.col.fecha]) : null));
-    for (let i = claves.length - 2; i >= 0; i--) if (claves[i] === null) claves[i] = claves[i + 1];
-    filas += vals.filter((f, i) => String(f[esq.col.id]).trim() && enRango(claves[i])).length;
+    const ids = vals.map(f => String(f[esq.col.id]).trim());
+    // cada venta es del mes de su fecha; la banda del mes dice su mes en el ID ("MES-2026-12")
+    const claves = vals.map((f, i) => (esBanda_(ids[i]) ? ids[i].slice(4) : (ids[i] && esFecha(f[esq.col.fecha]) ? claveMes(f[esq.col.fecha]) : null)));
+    filas += vals.filter((f, i) => ids[i] && !esBanda_(ids[i]) && enRango(claves[i])).length;
     borrarFilasFuera_(copia, claves.map(enRango));
   });
 
@@ -3090,230 +2744,25 @@ function eliminarMeses() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
   try {
-    asegurarHojas();
+    if (!asegurarHojas()) return;
     // primero congelar: así, aunque Google cortara el script a la mitad, nada de esos meses vuelve a cargarse
     if (congeladoHasta() < clave) guardarCongelado_(clave);
     const inicio = inicioMesSiguiente(clave);
     if (fechaInicio() < inicio) props().setProperty('FECHA_INICIO', inicio.toISOString());
+    const mapa = mapaCostos_(leerHistorial_().filas);
+    const fin = {};
     [PLAT_ML, PLAT_WC].forEach(p => {
-      const quedan = leerRegistros(p).filter(r => !esFecha(r.fecha) || claveMes(r.fecha) > clave);
-      reconstruir(p, quedan, null, { reemplazar: true });
+      const quedan = leerVentas_(p).regs.filter(r => claveMes(r.fecha) > clave);
+      fin[p] = escribirVentas_(p, quedan, { reemplazar: true, mapa: mapa });
     });
     directasEliminarHasta_(clave);
-    construirResumen();
+    construirResumen_(fin[PLAT_ML], fin[PLAT_WC]);
   } finally {
     lock.releaseLock();
   }
   ui.alert('Listo: se eliminaron las ventas hasta ' + mmAaaa(clave) + '.\n\n' +
     'Quedan congelados hasta ' + mmAaaa(congeladoHasta()) + ' y la fecha de inicio es ' +
     Utilities.formatDate(fechaInicio(), zona(), 'dd/MM/yyyy') + '. El Historial de costos no cambió.');
-}
-
-/**
- * Menú: borra Ventas ML y Ventas Woo (y sus copias "(anterior ...)"), y deja todo listo para volver a cargar
- * las ventas de Mercado Libre y WooCommerce desde la fecha que elijas. Opcionalmente también Ventas directas.
- * No toca el Historial de costos ni la conexión con la planilla de costos.
- * Las hojas antiguas se borran de a 10 por vez (borrar muchas de una vez hace que Google tarde demasiado):
- * si quedan, se vuelve a usar la misma opción y sigue sin preguntar de nuevo.
- */
-function empezarDeCero() {
-  const ui = SpreadsheetApp.getUi();
-  const p = props();
-  const ss = SpreadsheetApp.getActive();
-  let pendiente = p.getProperty('REINICIO_PENDIENTE'); // '' (no) | 'ml-woo' | 'todo'
-  let fecha = null;
-  if (!pendiente) {
-    const txt = pedir('Empezar de cero',
-      'Se borran las hojas Ventas ML y Ventas Woo (y todas sus copias "(anterior ...)") y se vuelven a cargar ' +
-      'las ventas de Mercado Libre y WooCommerce desde la fecha que elijas.\n\n' +
-      'No se tocan el Historial de costos ni la conexión con la planilla de costos.\n\n' +
-      'Desde qué fecha cargar ventas (dd/mm/aaaa):', '01/12/2026');
-    if (txt === null) return;
-    const m = String(txt).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-    if (!m) { ui.alert('Formato no válido. Usa dd/mm/aaaa, por ejemplo 01/12/2026.'); return; }
-    fecha = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 0, 0, 0);
-    const dir = pedir('Empezar de cero', '¿También borrar Ventas directas? Esa hoja la llenas a mano: lo que borres ' +
-      'no se puede volver a cargar. Escribe si o no:', 'no');
-    if (dir === null) return;
-    const conDirectas = /^s/i.test(String(dir).trim());
-    const conf = ui.prompt('Confirmar',
-      'Se borrarán Ventas ML, Ventas Woo' + (conDirectas ? ', Ventas directas' : '') + ' y sus copias "(anterior ...)".\n' +
-      'Lo que escribiste a mano en ellas (Situación, Notas, costos de envío, etc.) se pierde.\n' +
-      'Después se cargan las ventas desde el ' + m[1] + '/' + m[2] + '/' + m[3] + ' con "Sincronizar todo".\n\n' +
-      'Escribe BORRAR para confirmar:', ui.ButtonSet.OK_CANCEL);
-    if (conf.getSelectedButton() !== ui.Button.OK || conf.getResponseText().trim().toUpperCase() !== 'BORRAR') {
-      ui.alert('No se borró nada.');
-      return;
-    }
-    pendiente = conDirectas ? 'todo' : 'ml-woo';
-  }
-
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
-  let quedan = 0;
-  try {
-    const hojas = [ESQ[PLAT_ML].hoja, ESQ[PLAT_WC].hoja].concat(pendiente === 'todo' ? [HOJA_DIRECTAS] : []);
-    if (fecha) {
-      // 1) fecha de inicio y sincronización desde cero
-      p.setProperty('FECHA_INICIO', fecha.toISOString());
-      ['ML_ULTIMA', 'WC_ULTIMA', 'WC_CURSOR', 'FORZAR_DESDE'].forEach(k => p.deleteProperty(k));
-      guardarCongelado_('');
-      // 2) hojas nuevas y vacías en lugar de las actuales
-      hojas.forEach(n => { const h = ss.getSheetByName(n); if (h && ss.getSheets().length > 1) ss.deleteSheet(h); });
-      SpreadsheetApp.flush();
-      [[PLAT_ML, 'ML_ULTIMA'], [PLAT_WC, 'WC_ULTIMA']].forEach(([plat, prop], idx) => asegurarHojaVentas_(ss, plat, prop, idx));
-      if (pendiente === 'todo') crearHojaDirectas(ss);
-      hojas.forEach(n => p.setProperty('MIGRACION ' + n, 'lista')); // nada que recuperar de las copias
-      p.setProperty('REINICIO_PENDIENTE', pendiente);
-      SpreadsheetApp.flush();
-    }
-    // 3) copias "(anterior ...)" de esas hojas: de a 10 por vez
-    const copias = ss.getSheets().filter(h => hojas.some(n => h.getName() !== n && h.getName().indexOf(n + ' (') === 0));
-    copias.slice(0, 10).forEach(h => { if (ss.getSheets().length > 1) ss.deleteSheet(h); });
-    SpreadsheetApp.flush();
-    quedan = Math.max(0, copias.length - 10);
-    if (!quedan) {
-      p.deleteProperty('REINICIO_PENDIENTE');
-      asegurarHojas();
-      construirResumen();
-    }
-  } catch (e) {
-    if (esTiempoAgotado_(e)) {
-      ui.alert('Google tardó demasiado en responder. Vuelve a usar "Empezar de cero desde una fecha": sigue donde quedó ' +
-        '(no vuelve a preguntar).');
-      return;
-    }
-    throw e;
-  } finally {
-    lock.releaseLock();
-  }
-  ui.alert(quedan
-    ? 'Se borraron 10 hojas antiguas y quedan ' + quedan + '. Vuelve a usar "Empezar de cero desde una fecha" para seguir ' +
-      '(no vuelve a preguntar).'
-    : 'Listo: las hojas quedaron vacías y la fecha de inicio es ' + Utilities.formatDate(fechaInicio(), zona(), 'dd/MM/yyyy') +
-      '.\n\nAhora usa "Sincronizar todo". Puede que tengas que usarlo varias veces hasta que diga "Sincronización completa" ' +
-      '(cada vez carga lo que alcanza en unos minutos). La sincronización automática también va avanzando sola.');
-}
-
-/** Quita de Ventas directas las ventas con fecha hasta el mes `clave` (las filas sin fecha se mantienen). */
-function directasEliminarHasta_(clave) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_DIRECTAS);
-  if (!sh || sh.getLastRow() < 2 || !directasTieneFormatoActual(sh)) return;
-  const n = sh.getLastRow() - 1;
-  const vals = sh.getRange(2, 1, n, DIR_NCOLS).getValues();
-  const quedan = vals.filter(f => !esFecha(f[DIR.FECHA - 1]) || claveMes(f[DIR.FECHA - 1]) > clave);
-  if (quedan.length === vals.length) return;
-  // se escribe encima y después se limpia lo que sobra (los colores son reglas de la hoja: no se pierden)
-  if (quedan.length) sh.getRange(2, 1, quedan.length, DIR_NCOLS).setValues(quedan);
-  sh.getRange(2 + quedan.length, 1, n - quedan.length, DIR_NCOLS).clearContent();
-}
-
-// ==================================================================
-//  AJUSTES Y AUTOMATIZACIÓN
-// ==================================================================
-function configurarFechaInicio() {
-  const ui = SpreadsheetApp.getUi();
-  const actual = Utilities.formatDate(fechaInicio(), zona(), 'dd/MM/yyyy');
-  const txt = pedir('Fecha de inicio',
-    'Desde qué fecha cargar ventas (dd/mm/aaaa). Las siguientes sincronizaciones volverán a revisar desde esa fecha:',
-    actual);
-  if (txt === null) return;
-  const m = txt.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!m) { ui.alert('Formato no válido. Usa dd/mm/aaaa, por ejemplo 01/10/2026.'); return; }
-  const fecha = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 0, 0, 0);
-  const p = props();
-  p.setProperty('FECHA_INICIO', fecha.toISOString());
-  p.deleteProperty('ML_ULTIMA');
-  p.deleteProperty('WC_ULTIMA');
-  p.deleteProperty('WC_CURSOR');
-  ui.alert('Listo. Usa "Sincronizar todo".');
-}
-
-function configurarCostoFlex() {
-  const ui = SpreadsheetApp.getUi();
-  const txt = pedir('Costo de despacho Flex',
-    'Cuánto te cuesta despachar cada envío Flex (solo números, ej: 2800). Se aplica a los envíos que se lean desde ahora:',
-    String(costoFlex()));
-  if (txt === null) return;
-  const v = Math.abs(Number(String(txt).replace(/[^\d.,-]/g, '').replace(',', '.')));
-  if (isNaN(v)) { ui.alert('Valor no válido.'); return; }
-  props().setProperty('FLEX_COSTO', String(v));
-  ui.alert('Listo: ' + v + ' por envío Flex.');
-}
-
-function activarAutomatico() {
-  desactivarAutomatico(true);
-  ScriptApp.newTrigger('sincronizar').timeBased().everyHours(1).create();
-  SpreadsheetApp.getUi().alert('Sincronización automática activada: se ejecutará cada hora.');
-}
-
-function desactivarAutomatico(silencioso) {
-  ScriptApp.getProjectTriggers()
-    .filter(t => t.getHandlerFunction() === 'sincronizar')
-    .forEach(t => ScriptApp.deleteTrigger(t));
-  if (silencioso !== true) SpreadsheetApp.getUi().alert('Sincronización automática desactivada.');
-}
-
-// ==================================================================
-//  UTILIDADES
-// ==================================================================
-function props() { return PropertiesService.getScriptProperties(); }
-let ZONA_ = null; // se lee una vez por ejecución (se usa en cada fila)
-function zona() { if (!ZONA_) ZONA_ = SpreadsheetApp.getActive().getSpreadsheetTimeZone(); return ZONA_; }
-function esFecha(x) { return !!x && typeof x.getTime === 'function' && !isNaN(x.getTime()); }
-function num(x) { return (x === '' || x === null || x === undefined || isNaN(Number(x))) ? 0 : Number(x); }
-
-function costoFlex() {
-  const v = props().getProperty('FLEX_COSTO');
-  return v === null || v === '' ? COSTO_FLEX_DEFECTO : Number(v);
-}
-
-function fechaInicio() {
-  const guardada = props().getProperty('FECHA_INICIO');
-  return guardada ? new Date(guardada) : FECHA_INICIO_DEFECTO;
-}
-
-function letra(i) {
-  let s = '', n = i + 1;
-  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
-  return s;
-}
-
-function isoML(d) {
-  return Utilities.formatDate(d, 'GMT', "yyyy-MM-dd'T'HH:mm:ss.SSS") + '-00:00';
-}
-
-/** Primer día del mes a mediodía: así la fecha no cambia de mes por diferencias de zona horaria. */
-function mesFecha(fecha, tz) {
-  const y = Number(Utilities.formatDate(fecha, tz, 'yyyy'));
-  const m = Number(Utilities.formatDate(fecha, tz, 'MM'));
-  return new Date(y, m - 1, 1, 12, 0, 0);
-}
-
-function etiquetaMes(fecha, tz) {
-  const m = Number(Utilities.formatDate(fecha, tz, 'MM'));
-  return MESES[m - 1] + ' ' + Utilities.formatDate(fecha, tz, 'yyyy');
-}
-
-function inicioDia(fecha) {
-  const tz = zona();
-  return new Date(
-    Number(Utilities.formatDate(fecha, tz, 'yyyy')),
-    Number(Utilities.formatDate(fecha, tz, 'MM')) - 1,
-    Number(Utilities.formatDate(fecha, tz, 'dd')), 0, 0, 0);
-}
-
-function pedir(titulo, mensaje, actual, secreto) {
-  const ui = SpreadsheetApp.getUi();
-  const extra = actual ? (secreto ? '\n(Ya hay uno guardado: deja vacío para mantenerlo)' : '\n(Actual: ' + actual + ')') : '';
-  const r = ui.prompt(titulo, mensaje + extra, ui.ButtonSet.OK_CANCEL);
-  if (r.getSelectedButton() !== ui.Button.OK) return null;
-  const t = r.getResponseText().trim();
-  return t || actual || '';
-}
-
-function aviso(texto) {
-  try { SpreadsheetApp.getActive().toast(texto, 'Ventas', 10); } catch (e) { console.log(texto); }
 }
 
 // ==================================================================
@@ -3341,11 +2790,25 @@ function directasTieneFormatoActual(sh) {
   return enc.slice(0, DIR_NCOLS).join('|') === DIR_ENCABEZADOS.join('|') && !enc.slice(DIR_NCOLS).some(Boolean);
 }
 
-function crearHojaDirectas(ss, posicion) {
-  const sh = ss.insertSheet(HOJA_DIRECTAS, posicion !== undefined ? posicion : Math.min(3, ss.getSheets().length));
-  props().deleteProperty('TEMA_VERSION');
-  asegurarColumnas_(sh, DIR_NCOLS);
+function crearHojaDirectas(ss) {
+  const sh = ss.insertSheet(HOJA_DIRECTAS, Math.min(3, ss.getSheets().length));
+  ajustarColumnas_(sh, DIR_NCOLS);
   sh.getRange(1, 1, 1, DIR_NCOLS).setValues([DIR_ENCABEZADOS]);
+  formatoDirectas_(sh);
+  return sh;
+}
+
+/**
+ * Formatos, listas y colores (reglas de la hoja): encabezado gris, filas alternadas, primera venta del mes
+ * destacada, anuladas en rojo. Se aplica al crear la hoja y cuando la hoja crece (filas agregadas abajo).
+ */
+function formatoDirectas_(sh) {
+  if (!directasTieneFormatoActual(sh)) return;
+  const filas = Math.max(sh.getMaxRows() - 1, 1);
+  const t = TEMA[PLAT_DIR];
+  sh.getRange(1, 1, 1, DIR_NCOLS).setFontWeight('bold').setBackground(t.encabezado)
+    .setFontColor(t.encabezadoTxt).setWrap(true);
+  sh.setTabColor(t.pestana);
   sh.setFrozenRows(1);
   sh.setFrozenColumns(3);
   sh.setColumnWidth(DIR.CLIENTE, 180);
@@ -3353,166 +2816,39 @@ function crearHojaDirectas(ss, posicion) {
   sh.setColumnWidth(DIR.SITUACION, 190);
   sh.setColumnWidth(DIR.NOTAS, 260);
   sh.hideColumns(DIR_VISIBLES + 1, DIR_NCOLS - DIR_VISIBLES);
-
-  const filas = sh.getMaxRows() - 1;
-  const r = col => sh.getRange(2, col, filas, 1);
+  const r = (col, n) => sh.getRange(2, col, filas, n || 1);
   r(DIR.FECHA).setNumberFormat('dd/MM/yyyy');
-  r(DIR.CANT).setNumberFormat('0');
-  r(DIR.CANT_TOTAL).setNumberFormat('0');
-  [DIR.PRECIO, DIR.VENTA, DIR.ENVIO, DIR.COSTO_T, DIR.GANANCIA, DIR.PERDIDA, DIR.COMISION]
-    .forEach(c => r(c).setNumberFormat(FORMATO_DINERO));
-  r(DIR.FOLIO).setNumberFormat('@');
-  r(DIR.BOLETA_ANULADA).setNumberFormat('@');
-  r(DIR.NOTAS).setNumberFormat('@');
-  r(DIR.MEDIO).setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList(['Efectivo', 'Transferencia', 'Débito / Crédito', 'Mercado Pago', 'Otro'], true)
-    .setAllowInvalid(true).build());
-  estiloDirectas(sh);
-  return sh;
-}
-
-/** Colores: encabezado gris, filas alternadas, primera venta del mes destacada y anuladas en rojo. */
-function estiloDirectas(sh) {
-  if (!directasTieneFormatoActual(sh)) return;
-  const filas = Math.max(sh.getMaxRows() - 1, 1);
-  const t = TEMA[PLAT_DIR];
-  sh.getRange(1, 1, 1, DIR_NCOLS).setFontWeight('bold').setBackground(t.encabezado)
-    .setFontColor(t.encabezadoTxt).setWrap(true);
-  sh.setTabColor(t.pestana);
-  sh.getRange(2, DIR.PRODUCTO, filas, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sh.getRange(2, DIR.CLIENTE, filas, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sh.getRange(2, DIR.NOTAS, filas, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP).clearDataValidations();
-  sh.getRange(2, DIR.DOC, filas, 1).setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList(OPCIONES_DOCUMENTO.concat(['Sin documento']), true).setAllowInvalid(true).build());
-  sh.getRange(2, DIR.SITUACION, filas, 1).setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList(OPCIONES_SITUACION_DIR, true).setAllowInvalid(true).build());
+  r(DIR.CANT, 2).setNumberFormat('0');
+  sh.getRangeList([DIR.PRECIO, DIR.VENTA, DIR.ENVIO, DIR.COSTO_T, DIR.GANANCIA, DIR.PERDIDA, DIR.COMISION]
+    .map(c => a1_(2, c, filas))).setNumberFormat(FORMATO_DINERO);
+  sh.getRangeList([DIR.FOLIO, DIR.BOLETA_ANULADA, DIR.NOTAS].map(c => a1_(2, c, filas))).setNumberFormat('@');
+  sh.getRangeList([DIR.PRODUCTO, DIR.CLIENTE, DIR.NOTAS].map(c => a1_(2, c, filas)))
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  r(DIR.MEDIO).setDataValidation(listaDesplegable_(['Efectivo', 'Transferencia', 'Débito / Crédito', 'Mercado Pago', 'Otro']));
+  r(DIR.DOC).setDataValidation(listaDesplegable_(OPCIONES_DOCUMENTO.concat(['Sin documento'])));
+  r(DIR.SITUACION).setDataValidation(listaDesplegable_(OPCIONES_SITUACION_DIR));
   const todo = sh.getRange(2, 1, filas, DIR_VISIBLES);
   const col = n => letra(n - 1); // letra de una columna de esta hoja
   const L = col(DIR.DOC), O = col(DIR.SITUACION), S = col(DIR.ANULADA), J = col(DIR.COSTO_T);
-  // Reglas sin comas (funcionan con cualquier configuración regional)
-  // (el orden importa: la primera regla que se cumple define el color de cada celda)
+  // Reglas sin comas (funcionan con cualquier configuración regional). En cada celda manda la primera que se cumple.
   sh.setConditionalFormatRules([
     // Nota de crédito: solo la celda Documento en rojo
-    SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=$' + L + '2="' + DOC_NC + '"')
-      .setBackground(COLOR_NC).setFontColor(COLOR_NC_TXT).setBold(true)
-      .setRanges([sh.getRange(2, DIR.DOC, filas, 1)]).build(),
-    // CLIENTE QUIERE FACTURA: Situación siempre en naranjo
-    SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=$' + O + '2="' + MARCA_FACTURA + '"')
-      .setBackground(COLOR_FACTURA).setRanges([sh.getRange(2, DIR.SITUACION, filas, 1)]).build(),
-    // ... y Documento/Folio en naranjo mientras no sea Factura
-    SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=($' + O + '2="' + MARCA_FACTURA + '")*($' + L + '2<>"Factura")')
-      .setBackground(COLOR_FACTURA).setRanges([sh.getRange(2, DIR.DOC, filas, 2)]).build(),
-    SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=$' + S + '2=TRUE')
-      .setBackground(COLOR.rojaFondo).setFontColor(COLOR.rojaTxt).setBold(true).setRanges([todo]).build(),
-    SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=ISNUMBER($A2)*($C2<>"")*($' + J + '2="")')
-      .setBackground(COLOR.amarillo).setRanges([sh.getRange(2, DIR.COSTO_T, filas, 1)]).build(),
+    regla_('=$' + L + '2="' + DOC_NC + '"', [r(DIR.DOC)], { bg: COLOR_NC, color: COLOR_NC_TXT, bold: true }),
+    // CLIENTE QUIERE FACTURA: Situación en naranjo, y Documento/Folio mientras no sea Factura
+    regla_('=$' + O + '2="' + MARCA_FACTURA + '"', [r(DIR.SITUACION)], { bg: COLOR_FACTURA }),
+    regla_('=($' + O + '2="' + MARCA_FACTURA + '")*($' + L + '2<>"Factura")', [r(DIR.DOC, 2)], { bg: COLOR_FACTURA }),
+    // anulada (CANCELACIÓN / DEVOLUCIÓN en Situación): toda la fila en rojo
+    regla_('=N($' + S + '2)+($' + O + '2="' + MARCA_ANULADA + '")', [todo], { bg: COLOR.rojaFondo, color: COLOR.rojaTxt, bold: true }),
+    // falta el Costo total
+    regla_('=ISNUMBER($A2)*($C2<>"")*($' + J + '2="")', [r(DIR.COSTO_T)], { bg: COLOR.amarillo }),
     // CAMBIO DE PRODUCTO: toda la fila en azul
-    SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=$' + O + '2="' + MARCA_CAMBIO + '"')
-      .setBackground(COLOR_CAMBIO).setFontColor(COLOR_CAMBIO_TXT).setRanges([todo]).build(),
-    SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=ISNUMBER($A2)*((YEAR($A2)*12+MONTH($A2))<>(YEAR(N($A1))*12+MONTH(N($A1))))')
-      .setBackground(t.inicioMes).setBold(true).setRanges([todo]).build(),
-    SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=ISEVEN(ROW())')
-      .setBackground(t.tintes[1]).setRanges([todo]).build()
+    regla_('=$' + O + '2="' + MARCA_CAMBIO + '"', [todo], { bg: COLOR_CAMBIO, color: COLOR_CAMBIO_TXT }),
+    // primera venta de cada mes
+    regla_('=ISNUMBER($A2)*((YEAR($A2)*12+MONTH($A2))<>(YEAR(N($A1))*12+MONTH(N($A1))))', [todo], { bg: t.inicioMes, bold: true }),
+    regla_('=ISEVEN(ROW())', [todo], { bg: t.tintes[1] })
   ]);
+  props().setProperty('DIR_FILAS_FORMATO', String(sh.getMaxRows()));
 }
-
-/**
- * Pasa una hoja de Ventas directas de una versión anterior al formato nuevo (no se pierde nada):
- * la hoja antigua queda guardada como "Ventas directas (anterior ...)". El Costo total que se veía
- * queda escrito en cada venta; las marcas de Notas pasan a Situación y el resto queda en Notas.
- */
-function migrarDirectas(ss, vieja) {
-  const pos = vieja.getIndex() - 1;
-  let origen = vieja;
-  if (vieja.getLastRow() === 0) {
-    // hoja completamente vacía: quedó así porque una actualización se cortó; los datos están en la copia
-    origen = mejorCopiaDirectas_();
-    ss.deleteSheet(vieja);
-  } else {
-    vieja.setName(nombreLibre_(HOJA_DIRECTAS + ' (anterior ' + Utilities.formatDate(new Date(), zona(), 'dd-MM HH:mm') + ')'));
-  }
-  const sh = crearHojaDirectas(ss, pos);
-  SpreadsheetApp.flush();
-  if (origen) escribirDirectasDesde_(sh, origen);
-  return sh;
-}
-
-/** La copia "Ventas directas (anterior ...)" con más filas, o null. */
-function mejorCopiaDirectas_() {
-  let mejor = null;
-  SpreadsheetApp.getActive().getSheets().forEach(h => {
-    const n = h.getName();
-    if (n === HOJA_DIRECTAS || n.indexOf(HOJA_DIRECTAS) < 0 || h.getLastRow() < 2) return;
-    if (!mejor || h.getLastRow() > mejor.getLastRow()) mejor = h;
-  });
-  return mejor;
-}
-
-/** Escribe en la hoja de Ventas directas (formato actual) las ventas de otra hoja, de cualquier versión. */
-function escribirDirectasDesde_(sh, vieja) {
-  const ultima = vieja.getLastRow(), cols = Math.max(vieja.getLastColumn(), 1);
-  const enc = vieja.getRange(1, 1, 1, cols).getValues()[0].map(String);
-  const filas = ultima >= 2 ? vieja.getRange(2, 1, ultima - 1, cols).getValues() : [];
-  const col = t => enc.indexOf(t);
-  const dato = (f, t) => (col(t) >= 0 ? f[col(t)] : '');
-  const conSituacion = col('Situación') >= 0;
-  const salida = filas
-    .filter(f => esFecha(dato(f, 'Fecha')) || String(dato(f, 'Producto')).trim())
-    .map(f => {
-      const n = Array(DIR_NCOLS).fill('');
-      const cant = dato(f, 'Cantidad');
-      let venta = dato(f, 'Venta total') !== '' ? dato(f, 'Venta total') : dato(f, 'Venta');
-      let precio = dato(f, 'Precio unit.');
-      if (venta === '' && cant !== '' && precio !== '') venta = num(cant) * num(precio);
-      if (precio === '' && venta !== '' && num(cant)) precio = Math.round(num(venta) / num(cant));
-      // Situación y Notas: en versiones anteriores todo iba en Notas (y antes, la anulación en "Estado")
-      let sit = String(dato(f, 'Situación') || ''), notas = String(dato(f, 'Notas') || '');
-      if (!conSituacion) {
-        const sep = separarNotas(notas);
-        sit = sep.situacion;
-        notas = [sep.notas, sep.detalle].filter(Boolean).join(' · ');
-        if (esMarcaAnulada(String(dato(f, 'Estado'))) && !esMarcaAnulada(sit)) sit = sit ? MARCA_ANULADA + ' · ' + sit : MARCA_ANULADA;
-      }
-      // "Documento / Folio" antiguo: si es un número va a Folio; si no, a Documento
-      let doc = dato(f, 'Documento'), folio = dato(f, 'Folio');
-      const df = String(dato(f, 'Documento / Folio')).trim();
-      if (df) { if (/^\d+$/.test(df)) folio = folio || df; else doc = doc || df; }
-      n[DIR.FECHA - 1] = dato(f, 'Fecha');
-      n[DIR.CLIENTE - 1] = dato(f, 'Cliente');
-      n[DIR.PRODUCTO - 1] = dato(f, 'Producto');
-      n[DIR.CANT - 1] = cant;
-      n[DIR.CANT_TOTAL - 1] = dato(f, 'Cantidad total') !== '' ? dato(f, 'Cantidad total') : cant;
-      n[DIR.PRECIO - 1] = precio;
-      n[DIR.VENTA - 1] = venta;
-      n[DIR.MEDIO - 1] = dato(f, 'Medio de pago');
-      n[DIR.ENVIO - 1] = dato(f, 'Envío (costo)');
-      n[DIR.COSTO_T - 1] = dato(f, 'Costo total'); // el costo que se veía queda fijo en la venta
-      n[DIR.DOC - 1] = doc;
-      n[DIR.FOLIO - 1] = String(folio || '');
-      n[DIR.BOLETA_ANULADA - 1] = String(dato(f, 'Boleta/Factura anulada') || dato(f, 'Boleta anulada') || '');
-      n[DIR.SITUACION - 1] = sit;
-      n[DIR.NOTAS - 1] = notas;
-      n[DIR.PERDIDA - 1] = dato(f, 'Pérdida / costo extra');
-      n[DIR.COMISION - 1] = dato(f, 'Comisión');
-      const calc = directasCalcular(n);
-      n[DIR.GANANCIA - 1] = calc.ganancia;
-      n[DIR.ANULADA - 1] = calc.anulada;
-      return n;
-    });
-  if (!salida.length) return;
-  if (sh.getMaxRows() < salida.length + 1) sh.insertRowsAfter(sh.getMaxRows(), salida.length + 1 - sh.getMaxRows());
-  sh.getRange(2, 1, salida.length, DIR_NCOLS).setValues(salida);
-  SpreadsheetApp.flush();
-}
-
 /** Ganancia y si está anulada, para una fila (f = arreglo de la fila). El Costo total es el que escribiste. */
 function directasCalcular(f) {
   const v = col => f[col - 1];
@@ -3526,26 +2862,35 @@ function directasCalcular(f) {
   return { ganancia: ganancia, anulada: anulada };
 }
 
-/** Al editar: fecha automática, Precio unit. ↔ Venta total, y Ganancia. */
+/**
+ * Al editar: fecha automática, Cantidad total, Precio unit. ↔ Venta total, y Ganancia.
+ * Solo se escriben las celdas que cambian (así no se pisan fórmulas que hayas escrito en otras celdas).
+ */
 function directasOnEdit(sh, rango) {
-  if (!directasTieneFormatoActual(sh)) return;
+  if (!directasTieneFormatoActual(sh)) return false;
   const fila1 = Math.max(rango.getRow(), 2);
   const nFilas = rango.getLastRow() - fila1 + 1;
-  if (nFilas <= 0) return;
+  if (nFilas <= 0) return false;
   const c1 = rango.getColumn(), c2 = rango.getLastColumn();
   const toca = col => c1 <= col && c2 >= col;
+  // si agregaste filas al final de la hoja, se les dan los mismos formatos y colores
+  if (sh.getMaxRows() > Number(props().getProperty('DIR_FILAS_FORMATO') || 0)) formatoDirectas_(sh);
   // Notas es texto libre: escribir ahí no recalcula nada
   if (c1 === DIR.NOTAS && c2 === DIR.NOTAS) return false;
   const vals = sh.getRange(fila1, 1, nFilas, DIR_NCOLS).getValues();
-
+  const cambios = {}; // columna → {fila: valor}
   vals.forEach((f, i) => {
     const fila = fila1 + i;
-    const set = (col, valor) => { f[col - 1] = valor; sh.getRange(fila, col).setValue(valor); };
+    const set = (col, valor) => {
+      if (normCelda_(f[col - 1]) === normCelda_(valor) && typeof f[col - 1] === typeof valor) return;
+      f[col - 1] = valor;
+      (cambios[col] = cambios[col] || {})[fila] = valor;
+    };
     const nombre = String(f[DIR.PRODUCTO - 1]).trim();
     const vacia = !nombre && f[DIR.VENTA - 1] === '' && f[DIR.CANT - 1] === '';
     if (vacia && !esFecha(f[DIR.FECHA - 1])) {
-      sh.getRange(fila, DIR.GANANCIA).setValue('');
-      sh.getRange(fila, DIR.ANULADA).setValue('');
+      set(DIR.GANANCIA, '');
+      set(DIR.ANULADA, '');
       return;
     }
     // Fecha automática: al escribir un producto con la fecha vacía, se pone la de hoy
@@ -3560,9 +2905,22 @@ function directasOnEdit(sh, rango) {
       set(DIR.PRECIO, Math.round(num(f[DIR.VENTA - 1]) / q));
     }
     const calc = directasCalcular(f);
-    sh.getRange(fila, DIR.GANANCIA).setValue(calc.ganancia);
-    sh.getRange(fila, DIR.ANULADA).setValue(calc.anulada);
+    set(DIR.GANANCIA, calc.ganancia);
+    set(DIR.ANULADA, calc.anulada);
   });
+  // se escriben de a tramos de filas seguidas, por columna
+  Object.keys(cambios).forEach(col => {
+    const filas = Object.keys(cambios[col]).map(Number).sort((a, b) => a - b);
+    let i = 0;
+    while (i < filas.length) {
+      let j = i;
+      while (j + 1 < filas.length && filas[j + 1] === filas[j] + 1) j++;
+      sh.getRange(filas[i], Number(col), j - i + 1, 1).setValues(filas.slice(i, j + 1).map(x => [cambios[col][x]]));
+      i = j + 1;
+    }
+  });
+  return Object.keys(cambios).length > 0 || toca(DIR.VENTA) || toca(DIR.COSTO_T) || toca(DIR.SITUACION) ||
+    toca(DIR.PERDIDA) || toca(DIR.FECHA) || toca(DIR.ENVIO) || toca(DIR.COMISION);
 }
 
 /** Filas de ventas directas para el Resumen. */
@@ -3577,49 +2935,180 @@ function directasFilas() {
         ganancia: num(calc.ganancia), perdida: Math.abs(num(f[DIR.PERDIDA - 1])) };
     });
 }
-
-// ==================================================================
-//  CONEXIÓN CON LA PLANILLA DE COSTOS (otro Google Sheets)
-// ==================================================================
-/** Menú: guarda la planilla de costos de donde se leen los PMP. */
-function conectarPlanillaCostos() {
-  const ui = SpreadsheetApp.getUi();
-  const p = props();
-  const actual = p.getProperty('COSTOS_ID');
-  const txt = pedir('Planilla de costos',
-    'Pega la dirección (URL) de tu planilla de costos de Google Sheets:',
-    actual ? 'https://docs.google.com/spreadsheets/d/' + actual : '');
-  if (txt === null) return;
-  const m = String(txt).match(/\/d\/([a-zA-Z0-9_-]{20,})/) || String(txt).trim().match(/^([a-zA-Z0-9_-]{20,})$/);
-  if (!m) { ui.alert('No reconocí la dirección. Cópiala completa desde la barra del navegador.'); return; }
-  let ext, pmp;
-  try {
-    ext = SpreadsheetApp.openById(m[1]);
-    pmp = leerPmpExterno_(ext);
-  } catch (e) {
-    ui.alert('No pude leer esa planilla: ' + e.message);
-    return;
-  }
-  p.setProperty('COSTOS_ID', m[1]);
-  ui.alert('Conectada: "' + ext.getName() + '" (' + Object.keys(pmp).length + ' SKU con PMP).\n\n' +
-    'Si tus ventas de WooCommerce todavía tienen el ID de producto, usa primero "Pasar WooCommerce de ID a SKU". ' +
-    'Después usa "Traer costos de la planilla de costos".');
+/** Quita de Ventas directas las ventas con fecha hasta el mes `clave` (las filas sin fecha se mantienen). */
+function directasEliminarHasta_(clave) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_DIRECTAS);
+  if (!sh || sh.getLastRow() < 2 || !directasTieneFormatoActual(sh)) return;
+  const n = sh.getLastRow() - 1;
+  const vals = sh.getRange(2, 1, n, DIR_NCOLS).getValues();
+  const quedan = vals.filter(f => !esFecha(f[DIR.FECHA - 1]) || claveMes(f[DIR.FECHA - 1]) > clave);
+  if (quedan.length === vals.length) return;
+  // se escribe encima y después se limpia lo que sobra (los colores son reglas de la hoja: no se pierden)
+  if (quedan.length) sh.getRange(2, 1, quedan.length, DIR_NCOLS).setValues(quedan);
+  sh.getRange(2 + quedan.length, 1, n - quedan.length, DIR_NCOLS).clearContent();
 }
 
+// ==================================================================
+//  CONFIGURACIÓN (una sola ventana)
+// ==================================================================
+/** Menú: ventana con todos los datos de conexión y ajustes. */
+function configurar() {
+  const p = props();
+  const v = k => p.getProperty(k) || '';
+  const d = {
+    fecha: Utilities.formatDate(fechaInicio(), zona(), 'dd/MM/yyyy'),
+    mlId: v('ML_CLIENT_ID'), mlSecreto: !!v('ML_CLIENT_SECRET'), mlRedirect: v('ML_REDIRECT') || 'https://www.google.com',
+    mlConectado: !!v('ML_REFRESH'),
+    wcUrl: v('WC_URL'), wcKey: !!v('WC_KEY'), wcSecret: !!v('WC_SECRET'),
+    flow: v('WC_PCT_FLOW') || '3', flowIva: v('WC_FLOW_IVA') !== '0', mp: v('WC_PCT_MP') || '3.8', otro: v('WC_PCT_OTRO') || '0',
+    flex: String(costoFlex()), costos: v('COSTOS_ID') ? 'https://docs.google.com/spreadsheets/d/' + v('COSTOS_ID') : ''
+  };
+  const e = escaparHtml_;
+  const campo = (id, titulo, valor, extra) => '<label>' + titulo + '<input id="' + id + '" value="' + e(valor || '') + '" ' + (extra || '') + '></label>';
+  const secreto = (id, titulo, guardado) => campo(id, titulo, '', 'type="password" autocomplete="off" placeholder="' +
+    (guardado ? 'ya hay uno guardado: deja vacío para mantenerlo' : '') + '"');
+  const html =
+    '<style>body{font:13px Arial,sans-serif;margin:0}h3{margin:14px 0 4px;color:#1e5631;font-size:14px}' +
+    'label{display:block;margin:5px 0;color:#333}input{display:block;width:100%;box-sizing:border-box;padding:5px;margin-top:2px}' +
+    'input[type=checkbox]{display:inline;width:auto;margin-right:6px}.fila{display:flex;gap:10px}.fila label{flex:1}' +
+    '.nota{color:#666;font-size:12px}button{margin-top:12px;padding:8px 16px;background:#1e5631;color:#fff;border:0;border-radius:4px;cursor:pointer}' +
+    '#m{white-space:pre-wrap;margin-top:10px;padding:8px;background:#f1f3f4;display:none}</style>' +
+    '<h3>Ventas</h3>' + campo('fecha', 'Cargar ventas desde (dd/mm/aaaa)', d.fecha) +
+    '<h3>Mercado Libre ' + (d.mlConectado ? '✅ conectado' : '') + '</h3>' +
+    campo('mlId', 'Client ID (App ID)', d.mlId) + secreto('mlSecreto', 'Client Secret', d.mlSecreto) +
+    campo('mlRedirect', 'Redirect URI (igual a la de tu app)', d.mlRedirect) +
+    '<h3>WooCommerce</h3>' + campo('wcUrl', 'Dirección de la tienda (ej: https://mitienda.cl)', d.wcUrl) +
+    '<div class="fila">' + secreto('wcKey', 'Consumer key (ck_...)', d.wcKey) + secreto('wcSecret', 'Consumer secret (cs_...)', d.wcSecret) + '</div>' +
+    '<h3>Comisiones WooCommerce y despacho Flex</h3><div class="fila">' +
+    campo('flow', 'Flow % (sin IVA)', d.flow) + campo('mp', 'Mercado Pago % (respaldo)', d.mp) + campo('otro', 'Otros medios %', d.otro) + '</div>' +
+    '<label><input type="checkbox" id="flowIva"' + (d.flowIva ? ' checked' : '') + '>Sumar IVA (19%) a la comisión de Flow</label>' +
+    '<div class="nota">Mercado Pago usa la comisión real de cada pago; el % solo si no se puede leer. Transferencia = 0%.</div>' +
+    campo('flex', 'Costo de despacho de cada envío Flex', d.flex) +
+    '<h3>Planilla de costos (opcional)</h3>' + campo('costos', 'Dirección (URL) de la planilla de costos', d.costos) +
+    '<button id="b" onclick="guardar()">Guardar</button><div id="m"></div>' +
+    '<script>function guardar(){var ids=["fecha","mlId","mlSecreto","mlRedirect","wcUrl","wcKey","wcSecret","flow","mp","otro","flex","costos"];' +
+    'var d={};ids.forEach(function(i){d[i]=document.getElementById(i).value;});d.flowIva=document.getElementById("flowIva").checked;' +
+    'var m=document.getElementById("m"),b=document.getElementById("b");m.style.display="block";m.textContent="Guardando y probando la conexión...";b.disabled=true;' +
+    'google.script.run.withSuccessHandler(function(t){m.textContent=t;b.disabled=false;})' +
+    '.withFailureHandler(function(e){m.textContent="Error: "+e.message;b.disabled=false;}).guardarConfiguracion(d);}</script>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(560).setHeight(680), 'Configuración');
+}
+
+/** Guarda lo de la ventana Configuración. Devuelve un mensaje con lo que quedó listo y lo que falta. */
+function guardarConfiguracion(d) {
+  d = d || {};
+  const p = props();
+  const t = x => String(x === null || x === undefined ? '' : x).trim();
+  const msgs = [];
+  const m = t(d.fecha).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) throw new Error('La fecha debe ser dd/mm/aaaa (ej: 01/12/2026).');
+  const fecha = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 0, 0, 0);
+  const antes = p.getProperty('FECHA_INICIO');
+  if (!antes || new Date(antes).getTime() !== fecha.getTime()) {
+    p.setProperty('FECHA_INICIO', fecha.toISOString());
+    ['ML_ULTIMA', 'WC_ULTIMA', 'WC_CURSOR'].forEach(k => p.deleteProperty(k));
+  }
+  msgs.push('Ventas desde el ' + Utilities.formatDate(fecha, zona(), 'dd/MM/yyyy') + '.');
+
+  const set = {};
+  if (t(d.mlId)) set.ML_CLIENT_ID = t(d.mlId);
+  if (t(d.mlSecreto)) set.ML_CLIENT_SECRET = t(d.mlSecreto);
+  set.ML_REDIRECT = t(d.mlRedirect) || 'https://www.google.com';
+  if (t(d.wcUrl)) set.WC_URL = t(d.wcUrl).replace(/\/+$/, '');
+  if (t(d.wcKey)) set.WC_KEY = t(d.wcKey);
+  if (t(d.wcSecret)) set.WC_SECRET = t(d.wcSecret);
+  const pct = (x, def) => { const n = Math.abs(Number(t(x).replace(',', '.'))); return String(t(x) === '' || isNaN(n) ? def : n); };
+  set.WC_PCT_FLOW = pct(d.flow, 3);
+  set.WC_PCT_MP = pct(d.mp, 3.8);
+  set.WC_PCT_OTRO = pct(d.otro, 0);
+  set.WC_FLOW_IVA = d.flowIva === false ? '0' : '1';
+  const flex = t(d.flex).replace(/\D/g, ''); // pesos: "2.800" = 2800
+  if (flex !== '') set.FLEX_COSTO = String(Number(flex));
+  p.setProperties(set);
+
+  if (t(d.costos)) {
+    const id = idDeUrl_(d.costos);
+    if (!id) msgs.push('⚠️ No reconocí la dirección de la planilla de costos (cópiala completa desde el navegador).');
+    else if (id === SpreadsheetApp.getActive().getId()) msgs.push('⚠️ Esa es esta misma planilla: pega la de COSTOS.');
+    else if (id !== p.getProperty('COSTOS_ID')) {
+      try {
+        const ext = reintentar_(() => SpreadsheetApp.openById(id));
+        const pmp = leerPmpExterno_(ext);
+        p.setProperty('COSTOS_ID', id);
+        ['COSTOS_TS', 'COSTOS_INTENTO_TS'].forEach(k => p.deleteProperty(k));
+        msgs.push('Planilla de costos: "' + ext.getName() + '" (' + Object.keys(pmp).length + ' SKU con PMP). ' +
+          'Se lee en la próxima sincronización.');
+      } catch (e) {
+        msgs.push('⚠️ No pude leer la planilla de costos: ' + e.message);
+      }
+    } else {
+      msgs.push('Planilla de costos: conectada.');
+    }
+  } else if (p.getProperty('COSTOS_ID')) {
+    p.deleteProperty('COSTOS_ID');
+    msgs.push('Planilla de costos: desconectada.');
+  }
+
+  if (p.getProperty('WC_URL') && p.getProperty('WC_KEY') && p.getProperty('WC_SECRET')) {
+    try {
+      const res = UrlFetchApp.fetch(wcUrl({ per_page: 1 }), { muteHttpExceptions: true });
+      msgs.push(res.getResponseCode() === 200 ? 'WooCommerce: conexión OK ✅'
+        : '⚠️ WooCommerce respondió ' + res.getResponseCode() + ': revisa la dirección y las claves.');
+    } catch (e) {
+      msgs.push('⚠️ WooCommerce: ' + e.message);
+    }
+  } else {
+    msgs.push('WooCommerce: faltan datos (dirección, consumer key y consumer secret).');
+  }
+  msgs.push(p.getProperty('ML_REFRESH') ? 'Mercado Libre: conectado ✅'
+    : (p.getProperty('ML_CLIENT_ID') && p.getProperty('ML_CLIENT_SECRET')
+      ? 'Mercado Libre: ahora cierra esta ventana y usa "2. Conectar Mercado Libre".' : 'Mercado Libre: faltan Client ID y Client Secret.'));
+  const problema = hojasIncompatibles_();
+  if (problema) msgs.push('\n⚠️ ' + problema);
+  else asegurarHojas(true);
+  return msgs.join('\n');
+}
+
+function activarAutomatico() {
+  desactivarAutomatico(true);
+  ScriptApp.newTrigger('sincronizar').timeBased().everyHours(1).create();
+  SpreadsheetApp.getUi().alert('Sincronización automática activada: se ejecutará cada hora.\n\n' +
+    'Recuerda desactivarla en la planilla anterior (si no, las dos se pelean la conexión con Mercado Libre).');
+}
+
+function desactivarAutomatico(silencioso) {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'sincronizar')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  if (silencioso !== true) SpreadsheetApp.getUi().alert('Sincronización automática desactivada.');
+}
+
+// ==================================================================
+//  PLANILLA DE COSTOS (otro Google Sheets)
+// ==================================================================
 /** Menú: trae los costos ahora y recalcula las ventas. */
 function traerCostos() {
   const ui = SpreadsheetApp.getUi();
+  if (!props().getProperty('COSTOS_ID')) { ui.alert('Primero pega la dirección de la planilla de costos en "1. Configuración".'); return; }
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
   let r;
   try {
-    asegurarHojas();
-    r = traerCostosDePlanilla_();
-    if (r.ok) { ordenarHistorial(); recalcularCostos(); construirResumen(); }
+    if (!asegurarHojas()) return;
+    const hist = leerHistorial_();
+    agregarSkusNuevos_(hist.filas, leerVentas_(PLAT_ML).regs.concat(leerVentas_(PLAT_WC).regs));
+    r = traerCostos_(hist.filas);
+    procesarHistorial_(hist.filas, true);
+    escribirHistorial_(hist, hist.filas);
+    recalcularVentas_(mapaCostos_(hist.filas));
+    construirResumen_();
+  } catch (e) {
+    if (esTiempoAgotado_(e)) { registrarCorte_(e); ui.alert('Google tardó demasiado en responder. Vuelve a intentarlo en unos minutos.'); return; }
+    ui.alert('No pude traer los costos: ' + e.message);
+    return;
   } finally {
     lock.releaseLock();
   }
-  if (!r.ok) { ui.alert(r.motivo); return; }
   let msg = 'Costos traídos de la planilla de costos (PMP ' + (COSTOS_CON_IVA ? 'con' : 'sin') + ' IVA).\n\n' +
     '• Productos que no tenían costo y se completaron: ' + r.llenadas + '\n' +
     '• Productos con costo nuevo (vigente desde hoy): ' + r.cambios + '\n' +
@@ -3631,92 +3120,96 @@ function traerCostos() {
   ui.alert(msg);
 }
 
+/** Menú: vuelve a aplicar los costos del Historial a todas las ventas y rehace el Resumen. */
+function recalcularTodo() {
+  const ui = SpreadsheetApp.getUi();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
+  try {
+    if (!asegurarHojas()) return;
+    const hist = leerHistorial_();
+    procesarHistorial_(hist.filas, true);
+    escribirHistorial_(hist, hist.filas);
+    recalcularVentas_(mapaCostos_(hist.filas));
+    construirResumen_();
+  } catch (e) {
+    if (!esTiempoAgotado_(e)) throw e;
+    registrarCorte_(e);
+    ui.alert('Google tardó demasiado en responder. Vuelve a intentarlo en unos minutos.');
+    return;
+  } finally {
+    lock.releaseLock();
+  }
+  aviso('Costos y Resumen recalculados.');
+}
+
 /**
- * Lee el PMP de cada SKU en la planilla de costos y lo pasa al Historial (solo Mercado Libre y WooCommerce):
+ * Lee el PMP de cada SKU en la planilla de costos y lo pasa al Historial en memoria (`filas`):
  * - producto sin costo: se completa (aplica a todas sus ventas);
- * - PMP distinto al costo vigente: fila nueva con "Vigente desde" = hoy (las ventas anteriores no cambian);
+ * - PMP distinto al costo vigente: fila nueva vigente desde hoy (las ventas anteriores no cambian);
  * - si el PMP no cambió desde la última vez, no se toca (así se respeta un costo que cambiaste a mano).
- * Devuelve {ok, motivo, llenadas, cambios, iguales, sinCosto}.
+ * Devuelve {ok, llenadas, cambios, iguales, sinCosto}.
  */
-function traerCostosDePlanilla_() {
-  const id = props().getProperty('COSTOS_ID');
-  if (!id) return { ok: false, motivo: 'Primero usa "Conectar planilla de costos".' };
-  props().setProperty('COSTOS_INTENTO_TS', String(Date.now()));
-  const ext = SpreadsheetApp.openById(id);
+function traerCostos_(filas) {
+  const p = props();
+  const id = p.getProperty('COSTOS_ID');
+  if (!id) return { ok: false, llenadas: 0, cambios: 0, iguales: 0, sinCosto: [] };
+  p.setProperty('COSTOS_INTENTO_TS', String(Date.now()));
+  const ext = reintentar_(() => SpreadsheetApp.openById(id));
   const fuente = {};
   const pmp = leerPmpExterno_(ext, fuente);
   const origenDe = origenesPmp_(ext);
   const ahora = new Date();
-  const hist = SpreadsheetApp.getActive().getSheetByName(HOJA_COSTOS);
-  const res = { ok: true, llenadas: 0, cambios: 0, iguales: 0, sinCosto: [] };
-  if (!hist || hist.getLastRow() < 2) return res;
-  const n = hist.getLastRow() - 1;
-  const vals = hist.getRange(2, 1, n, HIST_COLS).getValues();
+  const hoy = inicioDia(ahora);
   const anterior = leerMapaGrande_('COSTOS_SYNC'); // PMP traído la vez anterior, por SKU
-  const hoy = inicioDia(new Date());
-  const tieneCosto = v => v !== '' && v !== null && !isNaN(Number(v));
+  const res = { ok: true, llenadas: 0, cambios: 0, iguales: 0, sinCosto: [] };
 
   const grupos = {};
-  vals.forEach((f, i) => {
+  filas.forEach((f, i) => {
     const plat = String(f[0]).trim(), llave = String(f[1]).trim();
-    if ((plat !== PLAT_ML && plat !== PLAT_WC) || !llave) return; // Ventas directas no se conecta
+    if (PLATS_HISTORIAL.indexOf(plat) < 0 || !llave) return;
     const k = plat + '|' + llave;
     if (!grupos[k]) grupos[k] = { plat: plat, llave: llave, producto: f[2], filas: [] };
-    grupos[k].filas.push({ i: i, costo: f[3], t: esFecha(f[4]) ? f[4].getTime() : 0 });
+    grupos[k].filas.push({ i: i, costo: f[3], t: tDesde_(f) });
   });
-
-  const nuevas = [];
-  let cambiado = false;
   Object.keys(grupos).forEach(k => {
     const g = grupos[k];
     const sku = normSku_(g.llave);
     const c = pmp[sku];
     const origen = origenDe(fuente[sku]);
-    const marcar = i => { vals[i][HC.ORIGEN - 1] = origen; vals[i][HC.FECHA - 1] = ahora; };
-    const conCosto = g.filas.filter(x => tieneCosto(x.costo)).sort((a, b) => a.t - b.t);
+    const marcar = i => { filas[i][HC.ORIGEN - 1] = origen; filas[i][HC.FECHA - 1] = ahora; };
+    const conCosto = g.filas.filter(x => tieneCostoH_(x.costo)).sort((a, b) => a.t - b.t);
     if (c === undefined) {
       if (!conCosto.length) res.sinCosto.push(g.plat + ': ' + g.llave);
       return;
     }
     if (!conCosto.length) {
-      vals[g.filas[0].i][3] = c; // producto nuevo sin costo: aplica a todas sus ventas
-      vals[g.filas[0].i][4] = VIGENTE_TODAS;
-      marcar(g.filas[0].i);
+      const i = g.filas[0].i;
+      filas[i][HC.COSTO - 1] = c; // producto sin costo: aplica a todas sus ventas
+      filas[i][HC.DESDE - 1] = '';
+      marcar(i);
       res.llenadas++;
-      cambiado = true;
       return;
     }
     const vigente = conCosto[conCosto.length - 1];
     if (Math.round(Number(vigente.costo)) === c) {
       res.iguales++;
-      // ya era el PMP (por ejemplo, de antes de esta versión): se anota de dónde sale
-      if (!String(vals[vigente.i][HC.ORIGEN - 1]).trim()) { marcar(vigente.i); cambiado = true; }
+      if (!String(filas[vigente.i][HC.ORIGEN - 1]).trim()) marcar(vigente.i);
       return;
     }
     if (anterior[sku] === c) { res.iguales++; return; } // lo cambiaste a mano y el PMP no se movió
     if (vigente.t === hoy.getTime()) {
-      vals[vigente.i][3] = c; // ya había una fila de hoy: se actualiza en vez de agregar otra
+      filas[vigente.i][HC.COSTO - 1] = c; // ya había una fila de hoy: se actualiza en vez de agregar otra
       marcar(vigente.i);
     } else {
-      nuevas.push([g.plat, g.llave, g.producto, c, hoy, '', origen, ahora]);
+      filas.push([g.plat, g.llave, g.producto, c, hoy, '', origen, ahora, '']);
     }
     res.cambios++;
-    cambiado = true;
   });
-
-  if (cambiado) hist.getRange(2, HC.COSTO, n, HIST_COLS - 3).setValues(vals.map(f => f.slice(3)));
-  if (nuevas.length) {
-    const ini = hist.getLastRow() + 1;
-    hist.getRange(ini, 2, nuevas.length, 1).setNumberFormat('@');
-    hist.getRange(ini, 1, nuevas.length, HIST_COLS).setValues(nuevas);
-    hist.getRange(ini, 4, nuevas.length, 1).setNumberFormat(FORMATO_DINERO);
-    hist.getRange(ini, 5, nuevas.length, 1).setNumberFormat('dd/MM/yyyy');
-  }
   guardarMapaGrande_('COSTOS_SYNC', pmp);
-  props().setProperty('ULTIMA_SYNC_COSTOS', Utilities.formatDate(new Date(), zona(), 'dd/MM/yyyy HH:mm'));
-  props().setProperty('COSTOS_TS', String(Date.now()));
-  props().deleteProperty('COSTOS_INTENTO_TS');
-  if (cambiado || nuevas.length) pintarHistorial();
+  p.setProperty('ULTIMA_SYNC_COSTOS', Utilities.formatDate(new Date(), zona(), 'dd/MM/yyyy HH:mm'));
+  p.setProperty('COSTOS_TS', String(Date.now()));
+  p.deleteProperty('COSTOS_INTENTO_TS');
   return res;
 }
 
@@ -3727,7 +3220,7 @@ function leerPmpExterno_(ext, fuente) {
   COSTOS_HOJAS.forEach(([nombre, primera]) => {
     const sh = ext.getSheetByName(nombre);
     if (!sh || sh.getLastRow() < primera) return;
-    sh.getRange(primera, 1, sh.getLastRow() - primera + 1, 4).getValues().forEach(f => {
+    reintentar_(() => sh.getRange(primera, 1, sh.getLastRow() - primera + 1, 4).getValues()).forEach(f => {
       const sku = normSku_(f[0]);
       const v = f[col];
       if (sku && v !== '' && !isNaN(Number(v)) && Number(v) > 0) {
@@ -3777,103 +3270,6 @@ function leerMapaGrande_(pref) {
   try { return JSON.parse(txt); } catch (e) { return {}; }
 }
 
-// ==================================================================
-//  WOOCOMMERCE: PASAR DE ID DE PRODUCTO A SKU (se usa una vez)
-// ==================================================================
-/**
- * Las ventas de WooCommerce se guardaban con el ID del producto. Esto reemplaza ese ID por el SKU
- * (leído de tu tienda) en "Ventas Woo" y en el Historial de costos, sin tocar costos ni fechas.
- * Las ventas nuevas ya llegan con el SKU.
- */
-function wooIdASku() {
-  const ui = SpreadsheetApp.getUi();
-  if (!props().getProperty('WC_URL') || !props().getProperty('WC_KEY')) {
-    ui.alert('Primero usa "3. Configurar WooCommerce".');
-    return;
-  }
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
-  let enVentas = 0, enHistorial = 0, sinSku = {}, costos = null;
-  try {
-    asegurarHojas();
-    const ss = SpreadsheetApp.getActive();
-    const mapa = wcMapaIdSku_();
-    const esNum = v => /^\d+$/.test(String(v).trim());
-
-    const esq = ESQ[PLAT_WC];
-    const sh = ss.getSheetByName(esq.hoja);
-    if (sh && sh.getLastRow() >= 2) {
-      const n = sh.getLastRow() - 1;
-      const ids = sh.getRange(2, esq.col.id + 1, n, 1).getValues();
-      const rg = sh.getRange(2, esq.col.llave + 1, n, 1);
-      const nuevos = rg.getValues().map((f, i) => {
-        const v = String(f[0]).trim();
-        if (!ids[i][0] || !esNum(v)) return [f[0]];
-        if (mapa[v]) { enVentas++; return [mapa[v]]; }
-        sinSku[v] = 1;
-        return [f[0]];
-      });
-      rg.setNumberFormat('@');
-      rg.setValues(nuevos);
-    }
-
-    const hist = ss.getSheetByName(HOJA_COSTOS);
-    if (hist && hist.getLastRow() >= 2) {
-      const n = hist.getLastRow() - 1;
-      const rg = hist.getRange(2, 1, n, 2);
-      const filas = rg.getValues().map(f => {
-        const v = String(f[1]).trim();
-        if (String(f[0]).trim() !== PLAT_WC || !esNum(v)) return f;
-        if (mapa[v]) { enHistorial++; return [f[0], mapa[v]]; }
-        sinSku[v] = 1;
-        return f;
-      });
-      hist.getRange(2, 2, n, 1).setNumberFormat('@');
-      rg.setValues(filas);
-    }
-
-    if (props().getProperty('COSTOS_ID')) {
-      try { costos = traerCostosDePlanilla_(); } catch (e) { costos = { ok: false, motivo: e.message }; }
-    }
-    ordenarHistorial();
-    recalcularCostos();
-    construirResumen();
-  } finally {
-    lock.releaseLock();
-  }
-  const faltan = Object.keys(sinSku);
-  ui.alert('Listo: WooCommerce ahora usa SKU.\n\n' +
-    '• Ventas Woo actualizadas: ' + enVentas + '\n' +
-    '• Filas del Historial actualizadas: ' + enHistorial +
-    (faltan.length ? '\n\nEstos ID no tienen SKU en tu tienda (quedan con el ID): ' + faltan.slice(0, 15).join(', ') +
-      (faltan.length > 15 ? '…' : '') : '') +
-    (costos && costos.ok ? '\n\nTambién se trajeron los costos de la planilla de costos.' : ''));
-}
-
-/** ID de producto y de variación → SKU, leído de la API de WooCommerce. */
-function wcMapaIdSku_() {
-  const t0 = Date.now();
-  const mapa = {};
-  const variables = [];
-  for (let pag = 1; pag <= 200; pag++) {
-    const lista = wcApi_('products', { per_page: 100, page: pag, status: 'any' });
-    lista.forEach(pr => {
-      if (pr.sku) mapa[String(pr.id)] = String(pr.sku).trim();
-      if (pr.type === 'variable') variables.push(pr.id);
-    });
-    if (lista.length < 100) break;
-  }
-  variables.forEach(id => {
-    if (Date.now() - t0 > TIEMPO_MAX_MS) throw new Error('se acabó el tiempo leyendo variaciones; vuelve a usar la opción.');
-    for (let pag = 1; pag <= 20; pag++) {
-      const vs = wcApi_('products/' + id + '/variations', { per_page: 100, page: pag });
-      vs.forEach(v => { if (v.sku) mapa[String(v.id)] = String(v.sku).trim(); });
-      if (vs.length < 100) break;
-    }
-  });
-  return mapa;
-}
-
 function wcApi_(ruta, params) {
   const p = props();
   const base = (p.getProperty('WC_URL') || '').replace(/\/+$/, '');
@@ -3886,15 +3282,411 @@ function wcApi_(ruta, params) {
   return JSON.parse(res.getContentText());
 }
 
-/** Cambia títulos de columna en la fila 1 sin tocar los datos. */
-function renombrarEncabezados_(sh, cambios) {
-  const nc = Math.max(sh.getLastColumn(), 1);
-  const rg = sh.getRange(1, 1, 1, nc);
-  const enc = rg.getValues()[0];
-  let cambio = false;
-  const nuevo = enc.map(t => {
-    if (Object.prototype.hasOwnProperty.call(cambios, String(t))) { cambio = true; return cambios[String(t)]; }
-    return t;
+// ==================================================================
+//  IMPORTAR DESDE LA PLANILLA ANTERIOR
+// ==================================================================
+/**
+ * Menú: trae desde la planilla anterior (que no se modifica):
+ * - el Historial de costos completo (con los costos escritos a mano);
+ * - Ventas directas desde la fecha de inicio;
+ * - de Ventas ML y Ventas Woo, las ventas desde la fecha de inicio con lo que escribiste a mano.
+ * Se hace por partes: si Google tarda demasiado, se vuelve a usar y sigue donde quedó.
+ */
+function importarPlanillaAnterior() {
+  const ui = SpreadsheetApp.getUi();
+  const p = props();
+  let est = null;
+  try { est = JSON.parse(p.getProperty('IMPORTACION') || 'null'); } catch (e) { est = null; }
+  if (!est || !est.id) {
+    const txt = pedir('Importar desde la planilla anterior', 'Pega la dirección (URL) de tu planilla anterior de ventas:', '');
+    if (txt === null) return;
+    const id = idDeUrl_(txt);
+    if (!id) { ui.alert('No reconocí la dirección. Cópiala completa desde la barra del navegador.'); return; }
+    if (id === SpreadsheetApp.getActive().getId()) { ui.alert('Esa es esta misma planilla: pega la dirección de la planilla ANTERIOR.'); return; }
+    const desde = Utilities.formatDate(fechaInicio(), zona(), 'dd/MM/yyyy');
+    const r = ui.alert('Importar desde la planilla anterior',
+      'Se traerán de la planilla anterior (que no se modifica):\n\n' +
+      '• El Historial de costos completo (incluidos los costos que escribiste a mano).\n' +
+      '• Ventas directas desde el ' + desde + '.\n' +
+      '• De Ventas ML y Ventas Woo, las ventas desde el ' + desde + ' con lo que escribiste a mano ' +
+      '(Situación, Notas, Documento, Folio, envíos, pérdidas).\n\n' +
+      'La fecha se cambia en "1. Configuración". ¿Continuar?', ui.ButtonSet.YES_NO);
+    if (r !== ui.Button.YES) return;
+    est = { id: id, hechos: [], resumen: [] };
+    p.setProperty('IMPORTACION', JSON.stringify(est));
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { ui.alert('Hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.'); return; }
+  try {
+    if (!asegurarHojas()) return;
+    paso_('abrir la planilla anterior');
+    const vieja = reintentar_(() => SpreadsheetApp.openById(est.id));
+    const partes = [['historial', () => importarHistorial_(vieja)], ['directas', () => importarDirectas_(vieja)],
+      ['ml', () => importarVentas_(vieja, PLAT_ML)], ['woo', () => importarVentas_(vieja, PLAT_WC)]];
+    partes.forEach(([nombre, fn]) => {
+      if (est.hechos.indexOf(nombre) >= 0) return;
+      paso_('importar ' + nombre);
+      est.resumen.push(fn());
+      est.hechos.push(nombre);
+      p.setProperty('IMPORTACION', JSON.stringify(est));
+    });
+    paso_('armar el Resumen');
+    construirResumen_();
+    p.deleteProperty('IMPORTACION');
+  } catch (e) {
+    if (esTiempoAgotado_(e)) {
+      registrarCorte_(e);
+      ui.alert('Google tardó demasiado en responder (al ' + PASO_ + '). Lo importado hasta ahora quedó guardado: ' +
+        'vuelve a usar "3. Importar desde la planilla anterior" y sigue donde quedó.');
+      return;
+    }
+    p.deleteProperty('IMPORTACION');
+    ui.alert('No pude importar: ' + e.message + '\n\nRevisa que la dirección sea la de tu planilla anterior y que tengas acceso a ella.');
+    return;
+  } finally {
+    lock.releaseLock();
+  }
+  ui.alert('Importación lista.\n\n' + est.resumen.join('\n') + '\n\nAhora usa "Sincronizar todo" (repítelo hasta que diga ' +
+    '"completa"): las ventas importadas se actualizan con lo que hay en Mercado Libre y WooCommerce, sin perder lo ' +
+    'que escribiste a mano.');
+}
+
+/** La hoja de la planilla anterior con ese nombre (o su copia con más filas, si la original quedó vacía). */
+function hojaAnterior_(vieja, nombre) {
+  const exacta = vieja.getSheetByName(nombre);
+  if (exacta && exacta.getLastRow() >= 2) return exacta;
+  let mejor = exacta;
+  vieja.getSheets().forEach(h => {
+    const n = h.getName();
+    if (n === nombre || (n.indexOf(nombre + ' (') !== 0 && n !== 'Copia de ' + nombre)) return;
+    if (!mejor || h.getLastRow() > mejor.getLastRow()) mejor = h;
   });
-  if (cambio) rg.setValues([nuevo]);
+  return mejor;
+}
+
+function importarHistorial_(vieja) {
+  const sh = hojaAnterior_(vieja, HOJA_COSTOS);
+  if (!sh || sh.getLastRow() < 2) return '• Historial de costos: no lo encontré en la planilla anterior.';
+  const vals = reintentar_(() => sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(8, sh.getMaxColumns())).getValues());
+  const hist = leerHistorial_();
+  const filas = hist.filas;
+  const clave = f => String(f[0]).trim() + '|' + String(f[1]).trim() + '|' + tDesde_(f);
+  const existentes = new Map(filas.map((f, i) => [clave(f), i]));
+  let n = 0;
+  vals.forEach(f => {
+    const plat = String(f[0]).trim(), llave = String(f[1]).trim();
+    if (PLATS_HISTORIAL.indexOf(plat) < 0 || !llave) return; // Ventas directas ya no usa el Historial
+    const fila = [plat, llave, f[2], tieneCostoH_(f[3]) ? Math.abs(Number(f[3])) : '', esFecha(f[4]) ? f[4] : '', '',
+      String(f[6] || ''), esFecha(f[7]) ? f[7] : '', ''];
+    const k = clave(fila);
+    if (existentes.has(k)) {
+      const actual = filas[existentes.get(k)];
+      if (!tieneCostoH_(actual[3]) && tieneCostoH_(fila[3])) { filas[existentes.get(k)] = fila; n++; }
+      return;
+    }
+    filas.push(fila);
+    existentes.set(k, filas.length - 1);
+    n++;
+  });
+  procesarHistorial_(filas, true);
+  escribirHistorial_(hist, filas);
+  recalcularVentas_(mapaCostos_(filas));
+  return '• Historial de costos: ' + n + ' filas importadas.';
+}
+
+function importarDirectas_(vieja) {
+  const sh = hojaAnterior_(vieja, HOJA_DIRECTAS);
+  if (!sh || sh.getLastRow() < 2) return '• Ventas directas: no había ventas en la planilla anterior.';
+  const cols = Math.max(sh.getLastColumn(), 1);
+  const enc = reintentar_(() => sh.getRange(1, 1, 1, cols).getValues()[0].map(String));
+  const datos = reintentar_(() => sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues());
+  const inicio = fechaInicio().getTime();
+  const nuevas = filasDirectasDesde_(enc, datos).filter(f => esFecha(f[DIR.FECHA - 1]) && f[DIR.FECHA - 1].getTime() >= inicio);
+  const dir = SpreadsheetApp.getActive().getSheetByName(HOJA_DIRECTAS);
+  const ultima = dir.getLastRow();
+  const clave = f => [esFecha(f[DIR.FECHA - 1]) ? claveDia_(f[DIR.FECHA - 1]) : '', String(f[DIR.CLIENTE - 1]).trim(),
+    String(f[DIR.PRODUCTO - 1]).trim(), normCelda_(f[DIR.VENTA - 1])].join('|');
+  const ya = new Set(ultima >= 2 ? dir.getRange(2, 1, ultima - 1, DIR_NCOLS).getValues().map(clave) : []);
+  const agregar = nuevas.filter(f => !ya.has(clave(f)));
+  if (agregar.length) {
+    agregar.sort((a, b) => a[DIR.FECHA - 1].getTime() - b[DIR.FECHA - 1].getTime());
+    if (dir.getMaxRows() < ultima + agregar.length + 1) {
+      dir.insertRowsAfter(dir.getMaxRows(), ultima + agregar.length + 1 - dir.getMaxRows() + FILAS_CRECER);
+      formatoDirectas_(dir);
+    }
+    reintentar_(() => dir.getRange(Math.max(ultima, 1) + 1, 1, agregar.length, DIR_NCOLS).setValues(agregar));
+  }
+  return '• Ventas directas: ' + agregar.length + ' ventas importadas' +
+    (nuevas.length > agregar.length ? ' (' + (nuevas.length - agregar.length) + ' ya estaban)' : '') + '.';
+}
+
+/** Convierte filas de Ventas directas de cualquier versión anterior al formato actual. */
+function filasDirectasDesde_(enc, filas) {
+  const col = t => enc.indexOf(t);
+  const dato = (f, t) => (col(t) >= 0 ? f[col(t)] : '');
+  const conSituacion = col('Situación') >= 0;
+  return filas
+    .filter(f => esFecha(dato(f, 'Fecha')) || String(dato(f, 'Producto')).trim())
+    .map(f => {
+      const n = Array(DIR_NCOLS).fill('');
+      const cant = dato(f, 'Cantidad');
+      let venta = dato(f, 'Venta total') !== '' ? dato(f, 'Venta total') : dato(f, 'Venta');
+      let precio = dato(f, 'Precio unit.');
+      if (venta === '' && cant !== '' && precio !== '') venta = num(cant) * num(precio);
+      if (precio === '' && venta !== '' && num(cant)) precio = Math.round(num(venta) / num(cant));
+      // Situación y Notas: en versiones anteriores todo iba en Notas (y antes, la anulación en "Estado")
+      let sit = String(dato(f, 'Situación') || ''), notas = String(dato(f, 'Notas') || '');
+      if (!conSituacion) {
+        const sep = separarNotas(notas);
+        sit = sep.situacion;
+        notas = [sep.notas, sep.detalle].filter(Boolean).join(' · ');
+        if (esMarcaAnulada(String(dato(f, 'Estado'))) && !esMarcaAnulada(sit)) sit = sit ? MARCA_ANULADA + ' · ' + sit : MARCA_ANULADA;
+      }
+      // "Documento / Folio" antiguo: si es un número va a Folio; si no, a Documento
+      let doc = dato(f, 'Documento'), folio = dato(f, 'Folio');
+      const df = String(dato(f, 'Documento / Folio')).trim();
+      if (df) { if (/^\d+$/.test(df)) folio = folio || df; else doc = doc || df; }
+      n[DIR.FECHA - 1] = dato(f, 'Fecha');
+      n[DIR.CLIENTE - 1] = dato(f, 'Cliente');
+      n[DIR.PRODUCTO - 1] = dato(f, 'Producto');
+      n[DIR.CANT - 1] = cant;
+      n[DIR.CANT_TOTAL - 1] = dato(f, 'Cantidad total') !== '' ? dato(f, 'Cantidad total') : cant;
+      n[DIR.PRECIO - 1] = precio;
+      n[DIR.VENTA - 1] = venta;
+      n[DIR.MEDIO - 1] = dato(f, 'Medio de pago');
+      n[DIR.ENVIO - 1] = dato(f, 'Envío (costo)');
+      n[DIR.COSTO_T - 1] = dato(f, 'Costo total'); // el costo que se veía queda fijo en la venta
+      n[DIR.DOC - 1] = doc;
+      n[DIR.FOLIO - 1] = String(folio || '');
+      n[DIR.BOLETA_ANULADA - 1] = String(dato(f, 'Boleta/Factura anulada') || dato(f, 'Boleta anulada') || '');
+      n[DIR.SITUACION - 1] = sit;
+      n[DIR.NOTAS - 1] = notas;
+      n[DIR.PERDIDA - 1] = dato(f, 'Pérdida / costo extra');
+      n[DIR.COMISION - 1] = dato(f, 'Comisión');
+      const calc = directasCalcular(n);
+      n[DIR.GANANCIA - 1] = calc.ganancia;
+      n[DIR.ANULADA - 1] = calc.anulada;
+      return n;
+    });
+}
+
+/**
+ * Ventas ML / Ventas Woo: las ventas desde la fecha de inicio. Las que ya están en esta planilla se
+ * completan con lo escrito a mano en la anterior; las que no están, se agregan (la sincronización las
+ * actualiza después con lo que hay en Mercado Libre o WooCommerce).
+ */
+function importarVentas_(vieja, plat) {
+  const esq = ESQ[plat];
+  const sh = hojaAnterior_(vieja, esq.hoja);
+  if (!sh || sh.getLastRow() < 2) return '• ' + esq.hoja + ': no había ventas en la planilla anterior.';
+  const cols = Math.max(sh.getLastColumn(), 1);
+  const enc = reintentar_(() => sh.getRange(1, 1, 1, cols).getValues()[0].map(String));
+  const datos = reintentar_(() => sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues());
+  const inicio = fechaInicio().getTime();
+  const importadas = registrosAntiguos_(plat, enc, datos)
+    .filter(r => esFecha(r.fecha) && r.fecha.getTime() >= inicio && !estaCongelado(r.fecha));
+  const lect = leerVentas_(plat);
+  const porId = new Map(lect.regs.map(r => [r.id, r]));
+  const vacio = v => v === '' || v === null || v === undefined;
+  let nuevas = 0, completadas = 0;
+  importadas.forEach(v => {
+    const r = porId.get(v.id);
+    if (!r) { lect.regs.push(v); porId.set(v.id, v); nuevas++; return; }
+    let cambio = false;
+    const campos = (CAMPOS_MANUALES[plat] || []).filter(k => plat !== PLAT_ML || ['cargoEnvio', 'bonif', 'bonifOrigen'].indexOf(k) < 0);
+    campos.forEach(k => { if (vacio(r[k]) && !vacio(v[k])) { r[k] = v[k]; cambio = true; } });
+    if (plat === PLAT_ML && v.bonifOrigen === 'Manual') {
+      r.cargoEnvio = v.cargoEnvio; r.bonif = v.bonif; r.bonifOrigen = 'Manual'; cambio = true;
+    }
+    if (cambio) completadas++;
+  });
+  escribirVentas_(plat, lect.regs, {});
+  return '• ' + esq.hoja + ': ' + nuevas + ' ventas importadas' + (completadas ? ', ' + completadas + ' completadas con lo escrito a mano' : '') + '.';
+}
+
+/** Lee filas de una hoja de ventas de cualquier versión anterior (por los títulos de sus columnas). */
+function registrosAntiguos_(plat, enc, datos) {
+  const esq = ESQ[plat];
+  const alias = { 'Cargo envío': 'cargoEnvio', 'Bonificación envío': 'bonif', 'Detalle envío (API)': 'detalle',
+    'Marcar': 'marcar', 'Boleta anulada': 'boletaAnulada', 'ID producto': 'llave',
+    'Fecha anulación': 'anulFecha', 'Motivo anulación': 'anulMotivo' };
+  const porTitulo = {};
+  esq.campos.forEach(c => { porTitulo[c.t] = c.k; });
+  const campoDe = enc.map(t => porTitulo[t] || alias[t] || null);
+  const iId = campoDe.indexOf('id');
+  if (iId < 0) return [];
+  const conSituacion = campoDe.indexOf('situacion') >= 0;
+  return datos
+    .filter(f => String(f[iId]).trim() !== '' && !/-(DEV|CAN|REF)$/.test(String(f[iId]).trim()) && !esBanda_(String(f[iId]).trim()))
+    .map(f => {
+      const r = { plat: plat, cliente: '', medio: '', situacion: '', notas: '' };
+      campoDe.forEach((k, i) => {
+        if (!k || k === 'costoT' || k === 'ganancia' || k === 'estilo') return;
+        let v = f[i];
+        if (k === 'fecha') v = esFecha(v) ? v : (v === '' ? null : new Date(v));
+        else if (k === 'anulFecha') v = esFecha(v) ? v : '';
+        else if (CAMPOS_NUM.indexOf(k) >= 0) v = (v === '' ? '' : num(v));
+        else if (k !== 'costoU') v = String(v);
+        r[k] = v;
+      });
+      // la antigua columna Marcar y las marcas de Notas pasan a Situación; el resto de Notas queda en Notas
+      if (!conSituacion) {
+        const sep = separarNotas([r.marcar, r.notas].filter(x => String(x || '').trim()).join(' · '));
+        r.situacion = sep.situacion;
+        r.notas = sep.notas;
+        if (sep.detalle) r.anulMotivo = r.anulMotivo ? r.anulMotivo + ' · ' + sep.detalle : sep.detalle;
+        if (!r.situacion && esReembolsoParcial(r)) r.situacion = SIT_PARCIAL;
+      }
+      delete r.marcar;
+      if (r.anulMotivo === 'Marcada a mano en Notas') r.anulMotivo = MOTIVO_MANUAL;
+      // folio antiguo "29494 / NC 812": la NC pasa a Folio y la boleta a Boleta/Factura anulada
+      const nc = String(r.folio || '').match(/^(\d+) \/ NC (\d+)$/);
+      if (nc) {
+        if (!r.boletaAnulada) r.boletaAnulada = (r.doc && r.doc !== DOC_NC ? r.doc : 'Boleta') + ' ' + nc[1];
+        r.doc = DOC_NC;
+        r.folio = nc[2];
+      }
+      if (plat === PLAT_WC && (r.doc === 'Ingresado' || r.doc === 'Sin factura')) r.doc = '';
+      r.tipo = tipoAnulacion(r) || 'VENTA';
+      return r;
+    });
+}
+
+// ==================================================================
+//  DIAGNÓSTICO
+// ==================================================================
+/** Menú: qué tan pesada está la planilla, qué documento es cada ID y cuánto tarda cada cosa. */
+function diagnostico() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActive();
+  const p = props();
+  const L = [];
+  const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  L.push('VERSIÓN DEL SCRIPT: ' + VERSION);
+  L.push('');
+  L.push('DOCUMENTOS (compara con el ID que aparece en un error)');
+  L.push('  Esta planilla de ventas:  ' + ss.getId());
+  L.push('  Planilla de costos:       ' + (p.getProperty('COSTOS_ID') || '(no conectada)'));
+  L.push('');
+  L.push('ÚLTIMO CORTE POR TIEMPO:  ' + (p.getProperty('ULTIMO_CORTE') || 'ninguno registrado'));
+  L.push('CONEXIONES:  Mercado Libre ' + (p.getProperty('ML_REFRESH') ? 'conectado' : 'sin conectar') + ' · WooCommerce ' +
+    (p.getProperty('WC_URL') ? p.getProperty('WC_URL') : 'sin configurar') + ' · ventas desde ' +
+    Utilities.formatDate(fechaInicio(), zona(), 'dd/MM/yyyy') + ' · automática ' +
+    (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'sincronizar') ? 'activada' : 'desactivada'));
+  const problema = hojasIncompatibles_();
+  if (problema) L.push('⚠️ ' + problema);
+  L.push('');
+  L.push('HOJAS (filas × columnas = celdas · filas con datos)');
+  let total = 0;
+  ss.getSheets().forEach(h => {
+    const celdas = h.getMaxRows() * h.getMaxColumns();
+    total += celdas;
+    L.push('  ' + h.getName() + ': ' + miles(h.getMaxRows()) + ' × ' + h.getMaxColumns() + ' = ' + miles(celdas) +
+      ' · ' + miles(h.getLastRow()) + ' con datos');
+  });
+  L.push('  TOTAL: ' + miles(total) + ' celdas (Google permite 10.000.000)');
+  L.push('');
+  L.push('TIEMPOS');
+  const medir = (nombre, fn) => {
+    const a = Date.now();
+    try { fn(); L.push('  ' + nombre + ': ' + (Date.now() - a) + ' ms'); }
+    catch (e) { L.push('  ' + nombre + ': FALLÓ a los ' + (Date.now() - a) + ' ms → ' + String(e.message || e).slice(0, 160)); }
+  };
+  if (!problema) {
+    medir('Leer Ventas ML', () => leerVentas_(PLAT_ML));
+    medir('Leer Ventas Woo', () => leerVentas_(PLAT_WC));
+    medir('Leer el Historial de costos', () => leerHistorial_());
+  }
+  medir('Escribir y guardar una celda', () => {
+    const r = ss.getSheetByName(HOJA_RESUMEN) || ss.getSheets()[0];
+    const c = r.getRange(1, Math.min(12, r.getMaxColumns()));
+    const antes = c.getValue();
+    c.setValue('diagnóstico');
+    SpreadsheetApp.flush();
+    c.setValue(antes);
+    SpreadsheetApp.flush();
+  });
+  if (p.getProperty('COSTOS_ID')) medir('Abrir la planilla de costos', () => SpreadsheetApp.openById(p.getProperty('COSTOS_ID')).getSheets().length);
+  L.push('');
+  L.push('Normal: cada tiempo bajo 2.000 ms. Si "Escribir y guardar" tarda mucho, es esta planilla;');
+  L.push('si lo lento es abrir la de costos, es esa planilla.');
+  const html = '<pre style="font:12px/1.5 monospace;white-space:pre-wrap">' + escaparHtml_(L.join('\n')) + '</pre>';
+  ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(760).setHeight(560), 'Diagnóstico');
+}
+
+// ==================================================================
+//  UTILIDADES
+// ==================================================================
+function props() { return PropertiesService.getScriptProperties(); }
+let ZONA_ = null; // se lee una vez por ejecución (se usa en cada fila)
+function zona() { if (!ZONA_) ZONA_ = SpreadsheetApp.getActive().getSpreadsheetTimeZone(); return ZONA_; }
+function esFecha(x) { return !!x && typeof x.getTime === 'function' && !isNaN(x.getTime()); }
+function num(x) { return (x === '' || x === null || x === undefined || isNaN(Number(x))) ? 0 : Number(x); }
+
+function costoFlex() {
+  const v = props().getProperty('FLEX_COSTO');
+  return v === null || v === '' ? COSTO_FLEX_DEFECTO : Number(v);
+}
+
+/** Desde qué fecha se cargan las ventas (se cambia en "1. Configuración"). Por defecto, 01/12/2026. */
+function fechaInicio() {
+  const guardada = props().getProperty('FECHA_INICIO');
+  const d = guardada ? new Date(guardada) : null;
+  return esFecha(d) ? d : FECHA_INICIO_DEFECTO;
+}
+
+function letra(i) {
+  let s = '', n = i + 1;
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+
+function isoML(d) {
+  return Utilities.formatDate(d, 'GMT', "yyyy-MM-dd'T'HH:mm:ss.SSS") + '-00:00';
+}
+
+/** Primer día del mes a mediodía: así la fecha no cambia de mes por diferencias de zona horaria. */
+function mesFecha(fecha, tz) {
+  const y = Number(Utilities.formatDate(fecha, tz, 'yyyy'));
+  const m = Number(Utilities.formatDate(fecha, tz, 'MM'));
+  return new Date(y, m - 1, 1, 12, 0, 0);
+}
+
+function inicioDia(fecha) {
+  const tz = zona();
+  return new Date(
+    Number(Utilities.formatDate(fecha, tz, 'yyyy')),
+    Number(Utilities.formatDate(fecha, tz, 'MM')) - 1,
+    Number(Utilities.formatDate(fecha, tz, 'dd')), 0, 0, 0);
+}
+
+/** "2026-12-05": el día de una fecha en la zona de la planilla. */
+function claveDia_(fecha) { return Utilities.formatDate(fecha, zona(), 'yyyy-MM-dd'); }
+
+/** ID de un Google Sheets a partir de su dirección (o el ID solo). */
+function idDeUrl_(txt) {
+  const s = String(txt || '').trim();
+  const m = s.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+  if (m) return m[1];
+  return /^[a-zA-Z0-9_-]{30,}$/.test(s) ? s : '';
+}
+
+function pedir(titulo, mensaje, actual, secreto) {
+  const ui = SpreadsheetApp.getUi();
+  const extra = actual ? (secreto ? '\n(Ya hay uno guardado: deja vacío para mantenerlo)' : '\n(Actual: ' + actual + ')') : '';
+  const r = ui.prompt(titulo, mensaje + extra, ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return null;
+  const t = r.getResponseText().trim();
+  return t || actual || '';
+}
+
+/** Mensaje corto abajo a la derecha (no bloquea, funciona también en la sincronización automática). */
+function aviso(texto) {
+  try { SpreadsheetApp.getActive().toast(texto, 'Ventas', 10); } catch (e) { console.log(texto); }
+}
+
+/** Mensaje que hay que leer: ventana si se usó desde el menú; si no (automática), aviso y registro. */
+function avisoFuerte_(texto) {
+  try { SpreadsheetApp.getUi().alert(texto); }
+  catch (e) { aviso(texto); console.log(texto); }
 }
