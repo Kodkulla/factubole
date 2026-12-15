@@ -334,7 +334,17 @@ function hojasPorActualizar_() {
   });
   const dir = ss.getSheetByName(HOJA_DIRECTAS);
   if (!dir || !directasTieneFormatoActual(dir)) faltan.push(HOJA_DIRECTAS);
+  // una actualización que quedó a medias (hoja con títulos pero sin ventas todavía)
+  const p = props();
+  [ESQ[PLAT_ML].hoja, ESQ[PLAT_WC].hoja, HOJA_DIRECTAS].forEach(h => {
+    if (faltan.indexOf(h) < 0 && p.getProperty('MIGRACION ' + h) === 'pendiente') faltan.push(h);
+  });
   return faltan;
+}
+
+/** true si el error es porque Google tardó demasiado (la operación se puede volver a intentar). */
+function esTiempoAgotado_(e) {
+  return /tiempo de espera|timed out|time.?out|tard[óo] demasiado/i.test(String(e && e.message || e));
 }
 
 function avisarActualizacion_() {
@@ -352,6 +362,14 @@ function actualizarHojas() {
     antes = hojasPorActualizar_();
     asegurarHojas();
     construirResumen();
+  } catch (e) {
+    if (esTiempoAgotado_(e)) {
+      ui.alert('Google tardó demasiado en responder y cortó la actualización a la mitad.\n\n' +
+        'Tus datos están a salvo (siguen en las hojas "(anterior ...)"). Vuelve a usar "Actualizar hojas a esta ' +
+        'versión": sigue donde quedó. Si se repite, espera unos minutos y vuelve a intentarlo.');
+      return;
+    }
+    throw e;
   } finally {
     lock.releaseLock();
   }
@@ -451,6 +469,13 @@ function sincronizarPlataformas(plats) {
   const hacerML = plats.indexOf(PLAT_ML) >= 0, hacerWC = plats.indexOf(PLAT_WC) >= 0;
   let pendiente = false;
   try {
+    if (hojasPorActualizar_().length) {
+      // Actualizar las hojas ya es bastante trabajo para una ejecución: los pedidos se sincronizan en la próxima.
+      asegurarHojas();
+      construirResumen();
+      aviso('Las hojas se actualizaron a la nueva versión. Vuelve a sincronizar (o espera la automática) para traer los pedidos.');
+      return;
+    }
     asegurarHojas();
     const ctx = crearContexto([].concat(hacerML ? leerRegistros(PLAT_ML) : [], hacerWC ? leerRegistros(PLAT_WC) : []));
     ctx.limiteML = hacerWC ? TIEMPO_ML_MS : TIEMPO_MAX_MS - 60 * 1000;
@@ -2387,58 +2412,10 @@ function reordenar() {
 // ==================================================================
 function asegurarHojas() {
   const ss = SpreadsheetApp.getActive();
-  const p = props();
-
   if (!ss.getSheetByName(HOJA_RESUMEN)) ss.insertSheet(HOJA_RESUMEN, 0);
-  const migrados = {};
-  let releerWoo = false;
-
-  [[PLAT_ML, 'ML_ULTIMA'], [PLAT_WC, 'WC_ULTIMA']].forEach(([plat, prop], idx) => {
-    const esq = ESQ[plat];
-    const existente = ss.getSheetByName(esq.hoja);
-    let fuenteEnc = null;
-    if (existente) {
-      // v3: la columna de WooCommerce ahora guarda el SKU (solo cambia el título, no se rehace la hoja)
-      renombrarEncabezados_(existente, { 'ID producto': 'SKU / ID' });
-      // Si las columnas cambiaron con una actualización del script, se guarda la hoja
-      // antigua con otro nombre y se crea una nueva con todos sus datos.
-      const enc = existente.getRange(1, 1, 1, Math.max(existente.getLastColumn(), 1)).getValues()[0].map(String);
-      if (enc.slice(0, esq.n).join('|') === esq.campos.map(c => c.t).join('|')) return;
-      if (existente.getLastRow() === 0) {
-        // hoja completamente vacía (sin títulos): quedó así porque una actualización se cortó.
-        // Sus datos están en la copia "(anterior ...)": se toman de ahí y la hoja vacía se quita.
-        const mejor = mejorCopia_(plat);
-        if (mejor) { migrados[plat] = mejor.datos; fuenteEnc = mejor.enc; }
-        ss.deleteSheet(existente);
-      } else {
-        migrados[plat] = leerHojaAntigua(existente, plat);
-        fuenteEnc = enc;
-        existente.setName(nombreLibre_(esq.hoja + ' (anterior ' + Utilities.formatDate(new Date(), zona(), 'dd-MM HH:mm') + ')'));
-      }
-    }
-    // la hoja de Woo sin "Envío cobrado": se vuelven a leer los pedidos para completarlo (lo escrito a mano se mantiene)
-    if (plat === PLAT_WC && fuenteEnc && fuenteEnc.indexOf('Envío cobrado') < 0) releerWoo = true;
-    const sh = ss.insertSheet(esq.hoja, Math.min(idx + 1, ss.getSheets().length));
-    asegurarColumnas_(sh, esq.n); // una hoja nueva trae 26 columnas (A a Z)
-    sh.getRange(1, 1, 1, esq.n).setValues([esq.campos.map(c => c.t)])
-      .setFontWeight('bold').setBackground(COLOR.encabezado).setWrap(true);
-    sh.setFrozenRows(1);
-    sh.setFrozenColumns(2);
-    sh.setColumnWidth(esq.col.fecha + 1, 90);
-    sh.setColumnWidth(esq.col.producto + 1, 320);
-    sh.setColumnWidth(esq.col.situacion + 1, 190);
-    sh.setColumnWidth(esq.col.notas + 1, 260);
-    sh.setColumnWidth(esq.col.anulMotivo + 1, 260);
-    const primerOculto = esq.campos.findIndex(c => c.oculto);
-    sh.hideColumns(primerOculto + 1, esq.n - primerOculto);
-    // hoja nueva y vacía: se vuelve a cargar desde la fecha de inicio. Si viene de una versión anterior,
-    // sus ventas pasan tal cual a la hoja nueva y la sincronización sigue desde donde iba.
-    if (!migrados[plat] || !migrados[plat].length || (plat === PLAT_WC && releerWoo)) {
-      p.deleteProperty(prop);
-      if (plat === PLAT_WC) p.deleteProperty('WC_CURSOR');
-    }
-  });
-
+  // Cada hoja se actualiza y se guarda por separado: si Google corta la ejecución a la mitad, la próxima
+  // vez se sigue donde quedó (los datos siguen en la hoja "(anterior ...)" hasta que la nueva quedó lista).
+  [[PLAT_ML, 'ML_ULTIMA'], [PLAT_WC, 'WC_ULTIMA']].forEach(([plat, prop], idx) => asegurarHojaVentas_(ss, plat, prop, idx));
   if (!ss.getSheetByName(HOJA_COSTOS)) {
     const sh = ss.insertSheet(HOJA_COSTOS);
     sh.getRange(1, 1, 1, HIST_COLS).setValues([HIST_ENCABEZADOS]).setFontWeight('bold');
@@ -2452,15 +2429,98 @@ function asegurarHojas() {
   }
 
   const dirExistente = ss.getSheetByName(HOJA_DIRECTAS);
-  if (!dirExistente) crearHojaDirectas(ss);
-  else if (!directasTieneFormatoActual(dirExistente)) migrarDirectas(ss, dirExistente);
+  const claveDir = 'MIGRACION ' + HOJA_DIRECTAS;
+  if (!dirExistente) {
+    crearHojaDirectas(ss);
+  } else if (!directasTieneFormatoActual(dirExistente)) {
+    props().setProperty(claveDir, 'pendiente');
+    migrarDirectas(ss, dirExistente);
+  } else if (props().getProperty(claveDir) !== 'lista' && dirExistente.getLastRow() <= 1) {
+    // quedó a medias: la hoja nueva tiene títulos pero no ventas → se completan desde la copia "(anterior ...)"
+    const copia = mejorCopiaDirectas_();
+    if (copia) escribirDirectasDesde_(dirExistente, copia);
+  }
+  props().setProperty(claveDir, 'lista');
+  SpreadsheetApp.flush();
   quitarDirectasDelHistorial_();
   borrarCopiasVacias_();
-
   aplicarTema(ss);
+}
 
-  // Pasa los datos de la hoja anterior a la nueva (se conservan Notas, Marcar y lo escrito a mano)
-  Object.keys(migrados).forEach(plat => { if (migrados[plat].length) reconstruir(plat, migrados[plat]); });
+/**
+ * Deja una hoja de ventas (ML o Woo) con las columnas de esta versión y todas sus ventas.
+ * Guarda en las propiedades "MIGRACION <hoja>" = pendiente / lista, para poder retomar si se corta.
+ */
+function asegurarHojaVentas_(ss, plat, prop, idx) {
+  const esq = ESQ[plat];
+  const p = props();
+  const clave = 'MIGRACION ' + esq.hoja;
+  const existente = ss.getSheetByName(esq.hoja);
+  let datos = [], fuenteEnc = null;
+  if (existente) {
+    // v3: la columna de WooCommerce ahora guarda el SKU (solo cambia el título, no se rehace la hoja)
+    renombrarEncabezados_(existente, { 'ID producto': 'SKU / ID' });
+    const enc = existente.getRange(1, 1, 1, Math.max(existente.getLastColumn(), 1)).getValues()[0].map(String);
+    if (enc.slice(0, esq.n).join('|') === esq.campos.map(c => c.t).join('|')) {
+      // ya tiene las columnas de esta versión. ¿Quedó a medias una actualización? (títulos, pero sin ventas)
+      if (p.getProperty(clave) !== 'lista' && existente.getLastRow() <= 1) {
+        const mejor = mejorCopia_(plat);
+        if (mejor) pasarDatos_(plat, prop, mejor.datos, mejor.enc);
+      }
+      p.setProperty(clave, 'lista');
+      return;
+    }
+    if (existente.getLastRow() === 0) {
+      // hoja completamente vacía (sin títulos): quedó así porque una actualización se cortó.
+      // Sus datos están en la copia "(anterior ...)": se toman de ahí y la hoja vacía se quita.
+      const mejor = mejorCopia_(plat);
+      if (mejor) { datos = mejor.datos; fuenteEnc = mejor.enc; }
+      ss.deleteSheet(existente);
+    } else {
+      // Las columnas cambiaron con una actualización del script: la hoja antigua se guarda con otro
+      // nombre y se crea una nueva con todos sus datos.
+      datos = leerHojaAntigua(existente, plat);
+      fuenteEnc = enc;
+      existente.setName(nombreLibre_(esq.hoja + ' (anterior ' + Utilities.formatDate(new Date(), zona(), 'dd-MM HH:mm') + ')'));
+    }
+  }
+  p.setProperty(clave, 'pendiente');
+  const sh = ss.insertSheet(esq.hoja, Math.min(idx + 1, ss.getSheets().length));
+  asegurarColumnas_(sh, esq.n); // una hoja nueva trae 26 columnas (A a Z)
+  sh.getRange(1, 1, 1, esq.n).setValues([esq.campos.map(c => c.t)])
+    .setFontWeight('bold').setBackground(COLOR.encabezado).setWrap(true);
+  sh.setFrozenRows(1);
+  sh.setFrozenColumns(2);
+  sh.setColumnWidth(esq.col.fecha + 1, 90);
+  sh.setColumnWidth(esq.col.producto + 1, 320);
+  sh.setColumnWidth(esq.col.situacion + 1, 190);
+  sh.setColumnWidth(esq.col.notas + 1, 260);
+  sh.setColumnWidth(esq.col.anulMotivo + 1, 260);
+  const primerOculto = esq.campos.findIndex(c => c.oculto);
+  sh.hideColumns(primerOculto + 1, esq.n - primerOculto);
+  SpreadsheetApp.flush();
+  pasarDatos_(plat, prop, datos, fuenteEnc);
+  p.setProperty(clave, 'lista');
+}
+
+/**
+ * Escribe en la hoja nueva las ventas que venían de la hoja anterior.
+ * Si no hay ventas, la hoja se vuelve a cargar desde la fecha de inicio; si vienen de una versión
+ * anterior, la sincronización sigue desde donde iba (salvo Woo sin "Envío cobrado": se vuelve a leer
+ * para completarlo, sin tocar lo escrito a mano).
+ */
+function pasarDatos_(plat, prop, datos, enc) {
+  const p = props();
+  datos = datos.filter(r => esFecha(r.fecha)); // una fila sin fecha válida no se puede ordenar (queda en la copia)
+  if (datos.length) {
+    reconstruir(plat, datos);
+    SpreadsheetApp.flush();
+  }
+  const releer = plat === PLAT_WC && enc && enc.indexOf('Envío cobrado') < 0;
+  if (!datos.length || releer) {
+    p.deleteProperty(prop);
+    if (plat === PLAT_WC) p.deleteProperty('WC_CURSOR');
+  }
 }
 
 /** Colores de encabezados y pestañas según la hoja (se aplica también a hojas ya creadas). */
@@ -2546,9 +2606,14 @@ function mejorCopia_(plat) {
 /** Quita las hojas "(anterior ...)" completamente vacías (las dejó una actualización que se cortó). */
 function borrarCopiasVacias_() {
   const ss = SpreadsheetApp.getActive();
+  let borradas = 0;
   ss.getSheets().forEach(h => {
-    if (/ \(anterior /.test(h.getName()) && h.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(h);
+    // de a pocas por ejecución: borrar muchas hojas de una vez puede hacer que Google tarde demasiado
+    if (borradas >= 8 || !/ \(anterior /.test(h.getName()) || h.getLastRow() !== 0 || ss.getSheets().length <= 1) return;
+    ss.deleteSheet(h);
+    borradas++;
   });
+  if (borradas) SpreadsheetApp.flush();
 }
 
 /**
@@ -3165,12 +3230,37 @@ function estiloDirectas(sh) {
  * queda escrito en cada venta; las marcas de Notas pasan a Situación y el resto queda en Notas.
  */
 function migrarDirectas(ss, vieja) {
+  const pos = vieja.getIndex() - 1;
+  let origen = vieja;
+  if (vieja.getLastRow() === 0) {
+    // hoja completamente vacía: quedó así porque una actualización se cortó; los datos están en la copia
+    origen = mejorCopiaDirectas_();
+    ss.deleteSheet(vieja);
+  } else {
+    vieja.setName(nombreLibre_(HOJA_DIRECTAS + ' (anterior ' + Utilities.formatDate(new Date(), zona(), 'dd-MM HH:mm') + ')'));
+  }
+  const sh = crearHojaDirectas(ss, pos);
+  SpreadsheetApp.flush();
+  if (origen) escribirDirectasDesde_(sh, origen);
+  return sh;
+}
+
+/** La copia "Ventas directas (anterior ...)" con más filas, o null. */
+function mejorCopiaDirectas_() {
+  let mejor = null;
+  SpreadsheetApp.getActive().getSheets().forEach(h => {
+    const n = h.getName();
+    if (n === HOJA_DIRECTAS || n.indexOf(HOJA_DIRECTAS) < 0 || h.getLastRow() < 2) return;
+    if (!mejor || h.getLastRow() > mejor.getLastRow()) mejor = h;
+  });
+  return mejor;
+}
+
+/** Escribe en la hoja de Ventas directas (formato actual) las ventas de otra hoja, de cualquier versión. */
+function escribirDirectasDesde_(sh, vieja) {
   const ultima = vieja.getLastRow(), cols = Math.max(vieja.getLastColumn(), 1);
   const enc = vieja.getRange(1, 1, 1, cols).getValues()[0].map(String);
   const filas = ultima >= 2 ? vieja.getRange(2, 1, ultima - 1, cols).getValues() : [];
-  const pos = vieja.getIndex() - 1;
-  vieja.setName(nombreLibre_(HOJA_DIRECTAS + ' (anterior ' + Utilities.formatDate(new Date(), zona(), 'dd-MM HH:mm') + ')'));
-  const sh = crearHojaDirectas(ss, pos);
   const col = t => enc.indexOf(t);
   const dato = (f, t) => (col(t) >= 0 ? f[col(t)] : '');
   const conSituacion = col('Situación') >= 0;
@@ -3217,8 +3307,10 @@ function migrarDirectas(ss, vieja) {
       n[DIR.ANULADA - 1] = calc.anulada;
       return n;
     });
-  if (salida.length) sh.getRange(2, 1, salida.length, DIR_NCOLS).setValues(salida);
-  return sh;
+  if (!salida.length) return;
+  if (sh.getMaxRows() < salida.length + 1) sh.insertRowsAfter(sh.getMaxRows(), salida.length + 1 - sh.getMaxRows());
+  sh.getRange(2, 1, salida.length, DIR_NCOLS).setValues(salida);
+  SpreadsheetApp.flush();
 }
 
 /** Ganancia y si está anulada, para una fila (f = arreglo de la fila). El Costo total es el que escribiste. */
