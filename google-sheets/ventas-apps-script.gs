@@ -54,8 +54,9 @@
  *
  *  SITUACIÓN Y NOTAS (en las tres hojas de ventas)
  *  - Situación (desplegable): CANCELACIÓN / DEVOLUCIÓN (fila roja, ganancia 0; si viene de ML o Woo
- *    la pone el script), CLIENTE QUIERE FACTURA (naranjo; en Woo llega sola si la pidió en el
- *    checkout), CAMBIO DE PRODUCTO (fila azul) y REEMBOLSO PARCIAL (la pone el script en Woo).
+ *    la pone el script), CLIENTE QUIERE FACTURA (naranjo; la pones tú cuando ya se emitió boleta y
+ *    el cliente la quiere cambiar por factura: el script nunca la pone), CAMBIO DE PRODUCTO (fila
+ *    azul), CLIENTE CAMBIA MÉTODO DE ENVÍO (celda celeste) y REEMBOLSO PARCIAL (la pone el script en Woo).
  *  - Notas: texto libre. El script nunca la cambia.
  *
  *  PUEDES EDITAR en Ventas ML / Ventas Woo: Costo unit. (se guarda en el Historial), Pérdida / costo
@@ -74,7 +75,8 @@
  */
 
 // ---------------- Configuración general ----------------
-const VERSION = '6.0';
+const VERSION = '6.1';
+const FORMATO_HOJAS = '6.1'; // si cambian listas, colores o columnas fijas: la próxima sincronización los actualiza sola
 const HOJA_ML = 'Ventas ML';
 const HOJA_WC = 'Ventas Woo';
 const HOJA_COSTOS = 'Historial de costos';
@@ -100,10 +102,11 @@ const HORAS_COSTOS = 3; // la sincronización automática lee la planilla de cos
 const MARCA_ANULADA = 'CANCELACIÓN / DEVOLUCIÓN';
 const MARCA_FACTURA = 'CLIENTE QUIERE FACTURA';
 const MARCA_CAMBIO = 'CAMBIO DE PRODUCTO';
+const MARCA_ENVIO = 'CLIENTE CAMBIA MÉTODO DE ENVÍO';
 const SIT_PARCIAL = 'REEMBOLSO PARCIAL';
 const MARCAS_ANTIGUAS = ['CLIENTE DEVOLUCIÓN', 'CLIENTE CANCELÓ']; // versiones anteriores (al importar)
-const OPCIONES_SITUACION = [MARCA_ANULADA, MARCA_FACTURA, MARCA_CAMBIO, SIT_PARCIAL];
-const OPCIONES_SITUACION_DIR = [MARCA_ANULADA, MARCA_FACTURA, MARCA_CAMBIO];
+const OPCIONES_SITUACION = [MARCA_ANULADA, MARCA_FACTURA, MARCA_CAMBIO, MARCA_ENVIO, SIT_PARCIAL];
+const OPCIONES_SITUACION_DIR = [MARCA_ANULADA, MARCA_FACTURA, MARCA_CAMBIO, MARCA_ENVIO];
 const ESTADO_ANULADA = 'Cancelada / devuelta';
 const DOC_NC = 'Nota de crédito';
 const OPCIONES_DOCUMENTO = ['Boleta', 'Factura', DOC_NC, 'Sin factura'];
@@ -135,6 +138,7 @@ const CAMPOS_DINERO_EDITABLES = CAMPOS_NUM;
 
 // Filas de las hojas: margen de filas vacías al final y de a cuántas se agregan
 const FILAS_CRECER = 500;
+const COLUMNAS_FIJAS = 4; // Ventas ML, Ventas Woo y Ventas directas: fijas de la A a la D
 const FILAS_MARGEN = 300;
 
 // ---------------- Colores ----------------
@@ -145,6 +149,7 @@ const COLOR_CAMBIO = '#cfe2f3', COLOR_CAMBIO_TXT = '#0b5394';
 const COLOR_RETIRO = '#d9ead3';  // Woo: retiro en local pendiente (hasta "Completado")
 const COLOR_PARCIAL = '#fce8b2';
 const COLOR_FACTURA = '#f6b26b';
+const COLOR_ENVIO = '#a2d9e0';
 const COLOR_NC = '#e06666', COLOR_NC_TXT = '#ffffff';
 const COLOR_REPETIDO = '#b0b0b0'; // documento igual al del producto de arriba (mismo pedido)
 const TEMA = {
@@ -1138,7 +1143,6 @@ function wcProcesarOrden(o, ctx, tasas) {
   const fecha = o.date_created_gmt ? new Date(o.date_created_gmt + 'Z') : new Date(o.date_created);
   if (estaCongelado(fecha)) return; // mes congelado: no se toca
   if (!yaExiste && fecha < fechaInicio()) return;
-  const nuevas = new Set(ids.filter(id => !ctx.regs.has(id))); // filas que aún no estaban en la hoja
   const modo = (o.shipping_lines && o.shipping_lines[0] && o.shipping_lines[0].method_title) || '';
   const estados = {
     processing: 'En proceso', completed: 'Completado', refunded: ESTADO_ANULADA,
@@ -1192,7 +1196,7 @@ function wcProcesarOrden(o, ctx, tasas) {
   }
 
   // Boleta, factura y nota de crédito: las entrega el plugin Kodkulla Facturas de la tienda
-  const docs = wcAplicarDocumentos(o, ids, ctx, nuevas);
+  const docs = wcAplicarDocumentos(o, ids, ctx);
 
   // Reembolso parcial: se descuenta del primer producto. Situación = REEMBOLSO PARCIAL (si no elegiste otra)
   // y el monto, el motivo y la nota de crédito quedan en "Detalle anulación / reembolso" (Notas no se toca).
@@ -1260,18 +1264,10 @@ function wcLeerDocumentos(o) {
  *  - pedido cancelado o reembolsado con nota de crédito → Documento "Nota de crédito", folio de la NC,
  *    y el documento que anula en Boleta/Factura anulada;
  *  - si el pedido no tiene documentos en la tienda, no se toca lo que escribiste a mano.
- * Si el cliente pidió factura en el checkout, el pedido nuevo llega con Situación = CLIENTE QUIERE FACTURA.
+ * No toca Situación: CLIENTE QUIERE FACTURA la pones tú (cuando hay boleta y el cliente quiere factura).
  * Devuelve las notas de crédito de un reembolso parcial (para el detalle del reembolso).
  */
-function wcAplicarDocumentos(o, ids, ctx, nuevas) {
-  const fact = o.kodkulla_facturacion || {};
-  if (fact.solicitado === 'factura') {
-    ids.forEach(id => {
-      const r = ctx.regs.get(id);
-      if (r && nuevas.has(id) && !String(r.situacion || '').trim()) r.situacion = MARCA_FACTURA;
-    });
-  }
-
+function wcAplicarDocumentos(o, ids, ctx) {
   const docs = wcLeerDocumentos(o);
   if (!docs.length) return { ncParcial: [] };
   const ultimo = clase => docs.filter(d => d.clase === clase).pop() || null;
@@ -2170,7 +2166,45 @@ function asegurarHojas(silencioso) {
     quitarHojasVacias_(ss);
     SpreadsheetApp.flush();
   }
+  if (props().getProperty('FORMATO_HOJAS') !== FORMATO_HOJAS) {
+    actualizarFormato_(ss);
+    props().setProperty('FORMATO_HOJAS', FORMATO_HOJAS);
+  }
   return true;
+}
+
+/**
+ * Una sola vez al pegar una versión nueva: pone al día las listas de Situación, las reglas de color y las
+ * columnas fijas (no toca anchos ni datos), y quita de Ventas Woo los CLIENTE QUIERE FACTURA que la v6.0
+ * ponía sola.
+ */
+function actualizarFormato_(ss) {
+  [PLAT_ML, PLAT_WC].forEach(p => {
+    const esq = ESQ[p], sh = hojaVentas_(p);
+    sh.setFrozenColumns(COLUMNAS_FIJAS);
+    sh.getRange(2, esq.col.situacion + 1, sh.getMaxRows() - 1, 1).setDataValidation(listaDesplegable_(OPCIONES_SITUACION));
+    sh.setConditionalFormatRules(reglasVentas_(sh, esq, p));
+  });
+  const d = ss.getSheetByName(HOJA_DIRECTAS);
+  if (directasTieneFormatoActual(d)) {
+    d.setFrozenColumns(COLUMNAS_FIJAS);
+    d.getRange(2, DIR.SITUACION, d.getMaxRows() - 1, 1).setDataValidation(listaDesplegable_(OPCIONES_SITUACION_DIR));
+    d.setConditionalFormatRules(reglasDirectas_(d));
+  }
+  const c = ESQ[PLAT_WC].col, w = leerVentas_(PLAT_WC);
+  let quitadas = 0;
+  const sit = w.vals.map(f => {
+    const sobra = facturaSinBoleta_(f[c.situacion], f[c.doc], f[c.boletaAnulada]) && !(esFecha(f[c.fecha]) && estaCongelado(f[c.fecha]));
+    if (sobra) quitadas++;
+    return [sobra ? '' : f[c.situacion]];
+  });
+  if (quitadas) reintentar_(() => w.sh.getRange(2, c.situacion + 1, sit.length, 1).setValues(sit));
+}
+
+/** CLIENTE QUIERE FACTURA en una venta que nunca tuvo boleta: no corresponde (era una marca automática). */
+function facturaSinBoleta_(situacion, doc, boletaAnulada) {
+  return String(situacion || '').trim() === MARCA_FACTURA && !/^boleta/i.test(String(doc || '').trim()) &&
+    !String(boletaAnulada || '').trim();
 }
 
 let INCOMPATIBLE_ = null;
@@ -2247,7 +2281,7 @@ function formatoVentas_(sh, esq, plat) {
   sh.getRange(1, 1, 1, esq.n).setFontWeight('bold').setBackground(t.encabezado).setFontColor(t.encabezadoTxt)
     .setWrap(true).setVerticalAlignment('middle');
   sh.setFrozenRows(1);
-  sh.setFrozenColumns(2);
+  sh.setFrozenColumns(COLUMNAS_FIJAS);
   sh.setTabColor(t.pestana);
   [['fecha', 90], ['producto', 320], ['cliente', 160], ['situacion', 190], ['notas', 260], ['anulMotivo', 260]]
     .forEach(([k, w]) => sh.setColumnWidth(esq.col[k] + 1, w));
@@ -2297,6 +2331,7 @@ function reglasVentas_(sh, esq, plat) {
     // CLIENTE QUIERE FACTURA (Situación) y Documento/Folio mientras no sea Factura
     regla_('=' + S + '="' + MARCA_FACTURA + '"', [col('situacion')], { bg: COLOR_FACTURA }),
     regla_('=' + S + '="' + SIT_PARCIAL + '"', [col('situacion')], { bg: COLOR_PARCIAL }),
+    regla_('=' + S + '="' + MARCA_ENVIO + '"', [col('situacion')], { bg: COLOR_ENVIO }),
     regla_('=(' + S + '="' + MARCA_FACTURA + '")*(' + D + '<>"Factura")', [col('doc', 2)], { bg: COLOR_FACTURA }),
     // sin documento
     plat === PLAT_ML
@@ -2810,7 +2845,7 @@ function formatoDirectas_(sh) {
     .setFontColor(t.encabezadoTxt).setWrap(true);
   sh.setTabColor(t.pestana);
   sh.setFrozenRows(1);
-  sh.setFrozenColumns(3);
+  sh.setFrozenColumns(COLUMNAS_FIJAS);
   sh.setColumnWidth(DIR.CLIENTE, 180);
   sh.setColumnWidth(DIR.PRODUCTO, 300);
   sh.setColumnWidth(DIR.SITUACION, 190);
@@ -2827,16 +2862,27 @@ function formatoDirectas_(sh) {
   r(DIR.MEDIO).setDataValidation(listaDesplegable_(['Efectivo', 'Transferencia', 'Débito / Crédito', 'Mercado Pago', 'Otro']));
   r(DIR.DOC).setDataValidation(listaDesplegable_(OPCIONES_DOCUMENTO.concat(['Sin documento'])));
   r(DIR.SITUACION).setDataValidation(listaDesplegable_(OPCIONES_SITUACION_DIR));
+  sh.setConditionalFormatRules(reglasDirectas_(sh));
+  props().setProperty('DIR_FILAS_FORMATO', String(sh.getMaxRows()));
+}
+
+/** Reglas de color de Ventas directas. */
+function reglasDirectas_(sh) {
+  const filas = Math.max(sh.getMaxRows() - 1, 1);
+  const t = TEMA[PLAT_DIR];
+  const r = (c, n) => sh.getRange(2, c, filas, n || 1);
   const todo = sh.getRange(2, 1, filas, DIR_VISIBLES);
   const col = n => letra(n - 1); // letra de una columna de esta hoja
   const L = col(DIR.DOC), O = col(DIR.SITUACION), S = col(DIR.ANULADA), J = col(DIR.COSTO_T);
   // Reglas sin comas (funcionan con cualquier configuración regional). En cada celda manda la primera que se cumple.
-  sh.setConditionalFormatRules([
+  return [
     // Nota de crédito: solo la celda Documento en rojo
     regla_('=$' + L + '2="' + DOC_NC + '"', [r(DIR.DOC)], { bg: COLOR_NC, color: COLOR_NC_TXT, bold: true }),
     // CLIENTE QUIERE FACTURA: Situación en naranjo, y Documento/Folio mientras no sea Factura
     regla_('=$' + O + '2="' + MARCA_FACTURA + '"', [r(DIR.SITUACION)], { bg: COLOR_FACTURA }),
     regla_('=($' + O + '2="' + MARCA_FACTURA + '")*($' + L + '2<>"Factura")', [r(DIR.DOC, 2)], { bg: COLOR_FACTURA }),
+    // CLIENTE CAMBIA MÉTODO DE ENVÍO: celda Situación en celeste
+    regla_('=$' + O + '2="' + MARCA_ENVIO + '"', [r(DIR.SITUACION)], { bg: COLOR_ENVIO }),
     // anulada (CANCELACIÓN / DEVOLUCIÓN en Situación): toda la fila en rojo
     regla_('=N($' + S + '2)+($' + O + '2="' + MARCA_ANULADA + '")', [todo], { bg: COLOR.rojaFondo, color: COLOR.rojaTxt, bold: true }),
     // falta el Costo total
@@ -2846,9 +2892,9 @@ function formatoDirectas_(sh) {
     // primera venta de cada mes
     regla_('=ISNUMBER($A2)*((YEAR($A2)*12+MONTH($A2))<>(YEAR(N($A1))*12+MONTH(N($A1))))', [todo], { bg: t.inicioMes, bold: true }),
     regla_('=ISEVEN(ROW())', [todo], { bg: t.tintes[1] })
-  ]);
-  props().setProperty('DIR_FILAS_FORMATO', String(sh.getMaxRows()));
+  ];
 }
+
 /** Ganancia y si está anulada, para una fila (f = arreglo de la fila). El Costo total es el que escribiste. */
 function directasCalcular(f) {
   const v = col => f[col - 1];
@@ -3547,6 +3593,7 @@ function registrosAntiguos_(plat, enc, datos) {
         r.folio = nc[2];
       }
       if (plat === PLAT_WC && (r.doc === 'Ingresado' || r.doc === 'Sin factura')) r.doc = '';
+      if (plat === PLAT_WC && facturaSinBoleta_(r.situacion, r.doc, r.boletaAnulada)) r.situacion = '';
       r.tipo = tipoAnulacion(r) || 'VENTA';
       return r;
     });
