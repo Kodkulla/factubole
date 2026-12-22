@@ -35,7 +35,8 @@
  *    Estado (lo pone el script): Vigente, Anterior (gris), Falta costo (rojo) o "Desde dd/mm/aaaa".
  *    Origen: "PMP planilla de costos", "Costo pack" o "Escrito a mano".
  *  - Ventas directas: la llenas a mano. Es independiente del Historial y de la planilla de costos:
- *    el Costo total lo escribes tú en cada venta.
+ *    el Costo total lo escribes tú en cada venta. Para subir muchas de una vez: menú Ventas →
+ *    "Pegar ventas directas" (revisa los datos antes de guardar y trae el texto para pedírselas a una IA).
  *  - Resumen: ventas, costos, cancelaciones/devoluciones, pérdidas y ganancia por mes.
  *
  *  COMISIONES WOOCOMMERCE: Mercado Pago = comisión real de cada pago; Flow = % (3% + IVA por
@@ -75,7 +76,7 @@
  */
 
 // ---------------- Configuración general ----------------
-const VERSION = '6.1';
+const VERSION = '6.2';
 const FORMATO_HOJAS = '6.1'; // si cambian listas, colores o columnas fijas: la próxima sincronización los actualiza sola
 const HOJA_ML = 'Ventas ML';
 const HOJA_WC = 'Ventas Woo';
@@ -215,6 +216,8 @@ function onOpen() {
     .addItem('Sincronizar todo', 'sincronizar')
     .addItem('Sincronizar solo Mercado Libre', 'sincronizarML')
     .addItem('Sincronizar solo WooCommerce', 'sincronizarWoo')
+    .addSeparator()
+    .addItem('Pegar ventas directas (varias de una vez)', 'pegarDirectas')
     .addSeparator()
     .addItem('1. Configuración', 'configurar')
     .addItem('2. Conectar Mercado Libre', 'mlConectar')
@@ -2859,8 +2862,8 @@ function formatoDirectas_(sh) {
   sh.getRangeList([DIR.FOLIO, DIR.BOLETA_ANULADA, DIR.NOTAS].map(c => a1_(2, c, filas))).setNumberFormat('@');
   sh.getRangeList([DIR.PRODUCTO, DIR.CLIENTE, DIR.NOTAS].map(c => a1_(2, c, filas)))
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  r(DIR.MEDIO).setDataValidation(listaDesplegable_(['Efectivo', 'Transferencia', 'Débito / Crédito', 'Mercado Pago', 'Otro']));
-  r(DIR.DOC).setDataValidation(listaDesplegable_(OPCIONES_DOCUMENTO.concat(['Sin documento'])));
+  r(DIR.MEDIO).setDataValidation(listaDesplegable_(DIR_MEDIOS));
+  r(DIR.DOC).setDataValidation(listaDesplegable_(DIR_DOCUMENTOS));
   r(DIR.SITUACION).setDataValidation(listaDesplegable_(OPCIONES_SITUACION_DIR));
   sh.setConditionalFormatRules(reglasDirectas_(sh));
   props().setProperty('DIR_FILAS_FORMATO', String(sh.getMaxRows()));
@@ -2992,6 +2995,240 @@ function directasEliminarHasta_(clave) {
   // se escribe encima y después se limpia lo que sobra (los colores son reglas de la hoja: no se pierden)
   if (quedan.length) sh.getRange(2, 1, quedan.length, DIR_NCOLS).setValues(quedan);
   sh.getRange(2 + quedan.length, 1, n - quedan.length, DIR_NCOLS).clearContent();
+}
+
+// ---------------- Pegar varias ventas directas de una vez ----------------
+const DIR_MEDIOS = ['Efectivo', 'Transferencia', 'Débito / Crédito', 'Mercado Pago', 'Otro'];
+const DIR_DOCUMENTOS = OPCIONES_DOCUMENTO.concat(['Sin documento']);
+const DIR_COLS_PEGAR = 13; // de Fecha (A) a Folio (M)
+const DIR_TEXTO_IA = [
+  'Convierte estas ventas a filas separadas por el signo | dentro de un bloque de código, sin encabezados ni explicaciones.',
+  'Una fila por producto, ordenadas de la fecha más antigua a la más nueva.',
+  'Cada fila tiene exactamente 13 datos (12 signos |), en este orden:',
+  'Fecha|Cliente|Producto|Cantidad|Cantidad total|Precio unitario|Venta total|Medio de pago|Envío|Costo total|Ganancia|Documento|Folio',
+  '',
+  'Reglas:',
+  '- Fecha: AAAA-MM-DD.',
+  '- Montos: solo números, sin $ ni puntos (14000).',
+  '- Venta total: total de ese producto con IVA incluido.',
+  '- Precio unitario y Ganancia: siempre vacíos.',
+  '- Cantidad total: igual a Cantidad, salvo que sea un pack (1 pack de 3 = 3).',
+  '- Medio de pago: Efectivo, Transferencia, Débito / Crédito, Mercado Pago u Otro.',
+  '- Documento: Boleta, Factura, Nota de crédito o Sin documento.',
+  '- Envío y Costo total: lo que me costó a mí; si no aparece, vacío.',
+  '- Si un dato no aparece o no se lee bien, déjalo vacío pero conserva su signo |. No inventes nada.',
+  'Ejemplo: 2026-12-05|Juan Pérez|Toner 85A|2|2||14000|Transferencia||8000||Boleta|30512',
+  'Después del bloque, dime qué filas tienen datos dudosos o faltantes.'
+].join('\n');
+
+/** Menú: ventana para pegar muchas ventas directas (por ejemplo, las que entrega una IA desde un escaneo). */
+function pegarDirectas() {
+  const html = '<style>body{font:13px Arial,sans-serif;margin:0}textarea{width:100%;box-sizing:border-box;font:12px monospace;white-space:pre}' +
+    'button{margin:8px 8px 8px 0;padding:8px 14px;background:#434343;color:#fff;border:0;border-radius:4px;cursor:pointer}' +
+    'button:disabled{opacity:.4;cursor:default}button.sec{background:#e0e0e0;color:#000}table{border-collapse:collapse;width:100%;font-size:12px}' +
+    'td,th{border:1px solid #ddd;padding:3px 5px;text-align:left;vertical-align:top}th{background:#f3f3f3}' +
+    '.error{background:#fde2e2}.repetida{background:#e0e0e0}.aviso{background:#fff3b0}#m{white-space:pre-wrap;margin:6px 0;font-weight:bold}</style>' +
+    '<details><summary style="cursor:pointer">Texto para pedirle las ventas a la IA</summary><textarea id="ia" rows="9" readonly>' + escaparHtml_(DIR_TEXTO_IA) +
+    '</textarea><button class="sec" onclick="copiar()">Copiar texto</button></details>' +
+    '<p style="margin:8px 0 4px">Pega aquí las ventas (una por línea):</p><textarea id="t" rows="9" oninput="cambio()"></textarea>' +
+    '<button id="r" onclick="revisar()">1. Revisar</button><button id="g" onclick="guardar()" disabled>2. Guardar</button>' +
+    '<label id="lr" style="display:none"><input type="checkbox" id="rep" onchange="boton()"> guardar también las repetidas</label>' +
+    '<div id="m"></div><div id="v"></div><script>' +
+    'var R=null,$=function(i){return document.getElementById(i)};' +
+    'function copiar(){$("ia").select();document.execCommand("copy")}' +
+    'function cambio(){R=null;$("g").disabled=true;$("v").textContent="";$("m").textContent="";$("lr").style.display="none";$("rep").checked=false}' +
+    'function n(){return R?R.buenas+($("rep").checked?R.repetidas:0):0}' +
+    'function boton(){$("g").disabled=!n();$("g").textContent="2. Guardar"+(n()?" "+n()+" ventas":"")}' +
+    'function falla(e){$("m").textContent="Error: "+e.message;$("r").disabled=false;$("t").disabled=false;boton()}' +
+    'function revisar(){cambio();$("m").textContent="Revisando...";$("r").disabled=true;$("t").disabled=true;' +
+    'google.script.run.withSuccessHandler(ver).withFailureHandler(falla).revisarDirectasPegadas($("t").value)}' +
+    'function ver(x){R=x;$("r").disabled=false;$("t").disabled=false;$("m").textContent=x.texto;$("lr").style.display=x.repetidas?"":"none";' +
+    'var t=document.createElement("table"),f=function(c,tag,k){var tr=t.insertRow();if(k)tr.className=k;c.forEach(function(s){var d=document.createElement(tag);d.textContent=s;tr.appendChild(d)})};' +
+    'if(x.filas.length)f(["Línea","Fecha","Cliente","Producto","Cant.","Venta","Costo","Documento","Revisión"],"th");' +
+    'x.filas.forEach(function(q){f(q.celdas,"td",q.estado)});$("v").textContent="";$("v").appendChild(t);boton()}' +
+    'function guardar(){$("g").disabled=true;$("r").disabled=true;$("t").disabled=true;$("m").textContent="Guardando...";' +
+    'google.script.run.withSuccessHandler(function(s){$("t").value="";$("t").disabled=false;$("r").disabled=false;cambio();boton();$("m").textContent=s})' +
+    '.withFailureHandler(falla).guardarDirectasPegadas($("t").value,$("rep").checked)}</script>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(900).setHeight(620), 'Pegar ventas directas');
+}
+
+/** Lo que muestra la ventana antes de guardar (no escribe nada). */
+function revisarDirectasPegadas(texto) {
+  const xs = leerDirectasPegadas_(texto, hojaDirectasParaPegar_());
+  const n = e => xs.filter(x => x.estado === e).length;
+  const buenas = n('ok') + n('aviso'), total = xs.filter(x => x.estado === 'ok' || x.estado === 'aviso').reduce((s, x) => s + num(x.fila[DIR.VENTA - 1]), 0);
+  const partes = [buenas + ' ventas listas para guardar, por $' + String(total).replace(/\B(?=(\d{3})+(?!\d))/g, '.')];
+  if (n('aviso')) partes.push(n('aviso') + ' de ellas con algo para mirar (amarillo)');
+  if (n('repetida')) partes.push(n('repetida') + ' ya estaban en la planilla (gris): no se guardan');
+  if (n('error')) partes.push(n('error') + ' con error (rojo): no se guardan. Corrígelas arriba y vuelve a revisar');
+  return { buenas: buenas, repetidas: n('repetida'), texto: xs.length ? partes.join('\n') : 'No encontré ventas en el texto.',
+    filas: xs.map(x => {
+      const v = c => String(x.fila[c - 1]);
+      const f = x.fila[DIR.FECHA - 1];
+      return { estado: x.estado, celdas: [String(x.linea), esFecha(f) ? Utilities.formatDate(f, zona(), 'dd/MM/yyyy') : String(f), v(DIR.CLIENTE), v(DIR.PRODUCTO),
+        v(DIR.CANT), v(DIR.VENTA), v(DIR.COSTO_T), (v(DIR.DOC) + ' ' + v(DIR.FOLIO)).trim(), x.notas.join(' · ')] };
+    }) };
+}
+
+/** Agrega las ventas pegadas al final de Ventas directas. Las filas con error nunca se guardan. */
+function guardarDirectasPegadas(texto, conRepetidas) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('hay una sincronización en curso. Espera unos minutos y vuelve a intentarlo.');
+  try {
+    const sh = hojaDirectasParaPegar_();
+    const xs = leerDirectasPegadas_(texto, sh);
+    const filas = xs.filter(x => x.estado === 'ok' || x.estado === 'aviso' || (conRepetidas && x.estado === 'repetida')).map(x => x.fila);
+    if (!filas.length) return 'No había ventas para guardar.';
+    filas.sort((a, b) => a[DIR.FECHA - 1].getTime() - b[DIR.FECHA - 1].getTime());
+    const desde = ultimaDirecta_(filasDirectasHoja_(sh)) + 1;
+    if (sh.getMaxRows() < desde + filas.length) {
+      sh.insertRowsAfter(sh.getMaxRows(), desde + filas.length - sh.getMaxRows() + FILAS_CRECER);
+      formatoDirectas_(sh);
+    }
+    // con apóstrofo: un texto que empieza con = o + no se convierte en fórmula
+    const seguro = v => (typeof v === 'string' && /^[=+]/.test(v) ? "'" + v : v);
+    reintentar_(() => sh.getRange(desde, 1, filas.length, DIR_NCOLS).setValues(filas.map(f => f.map(seguro))));
+    let extra = '';
+    try { construirResumen_(); } catch (e) { extra = '\nEl Resumen no se alcanzó a actualizar: se actualiza en la próxima sincronización.'; }
+    return 'Listo: ' + filas.length + ' ventas guardadas en las filas ' + desde + ' a ' + (desde + filas.length - 1) + ' de Ventas directas.' + extra;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function hojaDirectasParaPegar_() {
+  const problema = hojasIncompatibles_();
+  if (problema) throw new Error(problema);
+  asegurarHojas(true);
+  const sh = SpreadsheetApp.getActive().getSheetByName(HOJA_DIRECTAS);
+  if (!directasTieneFormatoActual(sh)) throw new Error('la hoja Ventas directas no tiene las columnas originales.');
+  return sh;
+}
+
+function filasDirectasHoja_(sh) {
+  const u = sh.getLastRow();
+  return u >= 2 ? reintentar_(() => sh.getRange(2, 1, u - 1, DIR_NCOLS).getValues()) : [];
+}
+
+/** Última fila de la hoja con algo escrito en las columnas visibles (1 si no hay ventas). */
+function ultimaDirecta_(vals) {
+  for (let i = vals.length - 1; i >= 0; i--) if (vals[i].slice(0, DIR_VISIBLES).some(v => v !== '')) return i + 2;
+  return 1;
+}
+
+/**
+ * Convierte el texto pegado en filas de Ventas directas: [{linea, fila, estado: ok|aviso|repetida|error, notas}].
+ * Acepta datos separados por tabulación, | o ; (también una tabla con | a los lados).
+ */
+function leerDirectasPegadas_(texto, sh) {
+  const enHoja = filasDirectasHoja_(sh);
+  const limpio = t => String(t === null || t === undefined ? '' : t).trim().replace(/\s+/g, ' ').toLowerCase();
+  const clave = f => [esFecha(f[DIR.FECHA - 1]) ? claveDia_(f[DIR.FECHA - 1]) : '', limpio(f[DIR.CLIENTE - 1]), limpio(f[DIR.PRODUCTO - 1]),
+    normCelda_(f[DIR.CANT - 1]), normCelda_(f[DIR.VENTA - 1]), limpio(f[DIR.FOLIO - 1])].join('|');
+  const claveFolio = f => (String(f[DIR.FOLIO - 1]).trim() ? limpio(f[DIR.DOC - 1]) + ' ' + limpio(f[DIR.FOLIO - 1]) : '');
+  const ya = new Set(enHoja.map(clave)), folios = new Set(enHoja.map(claveFolio).filter(Boolean));
+  const vistas = new Set();
+  const hoy = new Date();
+  const out = [];
+  String(texto || '').split(/\r?\n/).forEach((lin, i) => {
+    if (!lin.trim() || /^\s*```/.test(lin) || /^[\s|:;\-]+$/.test(lin)) return;
+    const sep = lin.indexOf('\t') >= 0 ? '\t' : (lin.indexOf('|') >= 0 ? '|' : ';');
+    let c = lin.split(sep).map(x => x.trim());
+    if (sep === '|' && c.length === DIR_COLS_PEGAR + 2 && !c[0] && !c[c.length - 1]) c = c.slice(1, -1); // tabla con | a los lados
+    if (/^fecha$/i.test(c[0])) return; // encabezado
+    const errores = [], avisos = [];
+    while (c.length > DIR_COLS_PEGAR && !c[c.length - 1]) c.pop();
+    if (c.length !== DIR_COLS_PEGAR) errores.push('tiene ' + c.length + ' datos y deben ser ' + DIR_COLS_PEGAR);
+    while (c.length < DIR_COLS_PEGAR) c.push('');
+    const v = col => c[col - 1];
+    const n = Array(DIR_NCOLS).fill('');
+    const monto = (col, nombre) => {
+      const x = numeroPegado_(v(col));
+      if (x === null) { errores.push(nombre + ' no es un número: "' + v(col) + '"'); return v(col); }
+      if (x < 0) errores.push(nombre + ' es negativo');
+      return x;
+    };
+    n[DIR.CLIENTE - 1] = v(DIR.CLIENTE);
+    n[DIR.PRODUCTO - 1] = v(DIR.PRODUCTO);
+    const fecha = fechaPegada_(v(DIR.FECHA));
+    n[DIR.FECHA - 1] = fecha || v(DIR.FECHA);
+    if (!fecha) errores.push(v(DIR.FECHA) ? 'fecha no válida' : 'falta la fecha');
+    else if (claveDia_(fecha) > claveDia_(hoy)) avisos.push('fecha futura');
+    else if (hoy.getTime() - fecha.getTime() > 366 * 864e5) avisos.push('fecha de hace más de un año');
+    if (!v(DIR.PRODUCTO)) errores.push('falta el producto');
+    const cant = monto(DIR.CANT, 'Cantidad'), precio = monto(DIR.PRECIO, 'Precio unit.');
+    let venta = monto(DIR.VENTA, 'Venta total');
+    if (venta === '' && num(cant) && num(precio)) venta = Math.round(num(cant) * num(precio));
+    if (venta === '') errores.push('falta la Venta total');
+    else if (num(cant) && num(precio) && Math.abs(num(cant) * num(precio) - num(venta)) > num(cant)) {
+      avisos.push('Precio × Cantidad no da la Venta total: se usa la Venta total');
+    }
+    if (cant === '') avisos.push('falta la Cantidad');
+    n[DIR.CANT - 1] = cant;
+    const cantTotal = monto(DIR.CANT_TOTAL, 'Cantidad total');
+    n[DIR.CANT_TOTAL - 1] = cantTotal === '' ? cant : cantTotal;
+    n[DIR.VENTA - 1] = venta;
+    n[DIR.PRECIO - 1] = num(cant) && venta !== '' ? Math.round(num(venta) / num(cant)) : precio;
+    n[DIR.ENVIO - 1] = monto(DIR.ENVIO, 'Envío');
+    n[DIR.COSTO_T - 1] = monto(DIR.COSTO_T, 'Costo total');
+    if (n[DIR.COSTO_T - 1] === '') avisos.push('falta el costo');
+    n[DIR.MEDIO - 1] = opcionPegada_(v(DIR.MEDIO), DIR_MEDIOS);
+    if (n[DIR.MEDIO - 1] && DIR_MEDIOS.indexOf(n[DIR.MEDIO - 1]) < 0) avisos.push('medio de pago fuera de la lista: ' + v(DIR.MEDIO));
+    n[DIR.DOC - 1] = opcionPegada_(v(DIR.DOC), DIR_DOCUMENTOS);
+    if (n[DIR.DOC - 1] && DIR_DOCUMENTOS.indexOf(n[DIR.DOC - 1]) < 0) errores.push('documento no reconocido: "' + v(DIR.DOC) + '" (¿datos corridos?)');
+    n[DIR.FOLIO - 1] = v(DIR.FOLIO);
+    if (/^(boleta|factura|nota)/i.test(n[DIR.DOC - 1]) && !v(DIR.FOLIO)) avisos.push('falta el folio');
+    if (v(DIR.FOLIO) && !/^\d+$/.test(v(DIR.FOLIO))) avisos.push('el folio no es solo números');
+    const calc = directasCalcular(n);
+    n[DIR.GANANCIA - 1] = calc.ganancia;
+    n[DIR.ANULADA - 1] = calc.anulada;
+    let estado = errores.length ? 'error' : 'ok';
+    if (estado === 'ok') {
+      const k = clave(n);
+      if (ya.has(k)) { estado = 'repetida'; avisos.unshift('ya está en la planilla'); }
+      else {
+        if (vistas.has(k)) avisos.unshift('igual a otra línea de esta misma lista');
+        const kf = claveFolio(n);
+        if (kf && folios.has(kf)) avisos.unshift('ese folio ya está en la planilla');
+        if (avisos.length) estado = 'aviso';
+      }
+      vistas.add(k);
+    }
+    out.push({ linea: i + 1, fila: n, estado: estado, notas: errores.concat(avisos) });
+  });
+  return out;
+}
+
+/** "$14.000", "14,000", "14000" → 14000; vacío → ''; si no es un número → null. */
+function numeroPegado_(t) {
+  let s = String(t || '').replace(/[$\s]/g, '');
+  if (s === '' || s === '-') return '';
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+  else s = s.replace(',', '.');
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+}
+
+/** AAAA-MM-DD, DD/MM/AAAA, DD-MM-AA → fecha; null si no existe. */
+function fechaPegada_(t) {
+  let m = String(t || '').match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/), y, mes, d;
+  if (m) { y = +m[1]; mes = +m[2]; d = +m[3]; } else {
+    m = String(t || '').match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})$/);
+    if (!m) return null;
+    d = +m[1]; mes = +m[2]; y = +m[3]; if (y < 100) y += 2000;
+  }
+  const f = new Date(y, mes - 1, d, 12); // a mediodía: el día no cambia por diferencias de zona horaria
+  return f.getFullYear() === y && f.getMonth() === mes - 1 && f.getDate() === d ? f : null;
+}
+
+/** El valor de la lista que corresponde (sin importar mayúsculas ni tildes); si no hay, el texto tal cual. */
+function opcionPegada_(t, lista) {
+  const n = x => String(x).normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase();
+  const k = n(t);
+  if (!k) return String(t || '');
+  const alias = { debito: 'Débito / Crédito', credito: 'Débito / Crédito', tarjeta: 'Débito / Crédito', tarjetadedebito: 'Débito / Crédito',
+    tarjetadecredito: 'Débito / Crédito', transferenciabancaria: 'Transferencia', boletaelectronica: 'Boleta', facturaelectronica: 'Factura' };
+  return lista.find(o => n(o) === k) || (lista.indexOf(alias[k]) >= 0 ? alias[k] : String(t));
 }
 
 // ==================================================================
